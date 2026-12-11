@@ -3,7 +3,7 @@
 SwiftUI iOS rewrite inspired by `vdrive` (`co.adopix.vdrive`), built for **iOS 15.0+ (`arm64`)** and packaged as an unsigned `.ipa` for jailbroken devices.
 
 ## Features
-- **Telegram Library (`TDLibKit`)**: Log in with your Telegram phone number + OTP + 2FA, open any bot (`@username`) or channel/chat, search movies/files, and download at full TDLib speed (`priority: 32`).
+- **Telegram Library (`TDLibKit`)**: Log in with your Telegram phone number + OTP + 2FA (or `@BotFather` bot token), auto-download from **Saved Messages** or a connected bot, search movies/files, and download at full TDLib priority (`32`).
 - **Instant Live Streaming (`LocalStreamServer`)**: Local `127.0.0.1` HTTP/1.1 Range server streams Telegram files immediately while they are still downloading—scrubbing and seeking included.
 - **VLC-Powered MX-Style Player (`MobileVLCKit`)**:
   - Plays MKV, MP4, AVI, MOV, HEVC, AC3/EAC3/DTS, embedded & external `.srt`/`.ass` subtitles, and multiple audio tracks.
