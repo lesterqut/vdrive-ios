@@ -5,18 +5,16 @@ enum AppTab: Int, CaseIterable, Identifiable {
     case library = 1
     case files = 2
     case drive = 3
-    case activity = 4
-    case tools = 5
+    case tools = 4
 
     var id: Int { rawValue }
 
     var title: String {
         switch self {
         case .live: return "Live"
-        case .library: return "Library"
+        case .library: return "Telegram"
         case .files: return "Files"
         case .drive: return "Drive"
-        case .activity: return "Activity"
         case .tools: return "Tools"
         }
     }
@@ -26,8 +24,7 @@ enum AppTab: Int, CaseIterable, Identifiable {
         case .live: return "bolt.fill"
         case .library: return "paperplane.fill"
         case .files: return "folder.fill"
-        case .drive: return "externaldrive.fill.badge.icloud"
-        case .activity: return "arrow.down.circle.fill"
+        case .drive: return "externaldrive.fill"
         case .tools: return "wand.and.stars"
         }
     }

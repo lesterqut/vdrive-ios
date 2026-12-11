@@ -12,6 +12,7 @@ struct TelegramLibraryView: View {
     @State private var authError: String?
     @State private var botUsername = ""
     @State private var selectedChat: TgChatItem?
+    @State private var chatFilter = ""
     @State private var searchQuery = ""
 
     var body: some View {
@@ -277,12 +278,21 @@ struct TelegramLibraryView: View {
                     }
                 }
 
+                GlassCard(padding: 8) {
+                    HStack {
+                        Image(systemName: "magnifyingglass")
+                            .foregroundColor(VDriveTheme.textDim)
+                        TextField("Filter chats...", text: $chatFilter)
+                            .foregroundColor(VDriveTheme.textPrimary)
+                    }
+                }
+
                 if tg.isLoadingChats {
                     ProgressView().tint(VDriveTheme.accent)
                         .frame(maxWidth: .infinity)
                 }
 
-                ForEach(tg.chats) { chat in
+                ForEach(filteredChats) { chat in
                     Button {
                         selectedChat = chat
                         searchQuery = ""
@@ -316,6 +326,12 @@ struct TelegramLibraryView: View {
             }
             .padding()
         }
+    }
+
+    private var filteredChats: [TgChatItem] {
+        let q = chatFilter.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if q.isEmpty { return tg.chats }
+        return tg.chats.filter { $0.title.lowercased().contains(q) }
     }
 
     private func chatFilesView(chat: TgChatItem) -> some View {

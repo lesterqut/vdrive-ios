@@ -21,8 +21,6 @@ struct ContentView: View {
                     FilesView(dl: dl) { playerItem = $0 }
                 case .drive:
                     BotDriveView(api: api, dl: dl) { playerItem = $0 }
-                case .activity:
-                    ActivityView(dl: dl) { playerItem = $0 }
                 case .tools:
                     ToolsView(dl: dl)
                 }

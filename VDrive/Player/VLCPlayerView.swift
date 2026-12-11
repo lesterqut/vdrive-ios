@@ -185,6 +185,10 @@ struct VLCVideoSurface: UIViewRepresentable {
     func makeUIView(context: Context) -> UIView {
         let view = UIView()
         view.backgroundColor = .black
+        let vol = SystemVolumeHelper.shared.volumeView
+        vol.alpha = 0.01
+        vol.frame = CGRect(x: 0, y: 0, width: 1, height: 1)
+        view.addSubview(vol)
         controller.mediaPlayer.drawable = view
         return view
     }
@@ -198,7 +202,7 @@ struct VLCVideoSurface: UIViewRepresentable {
 
 final class SystemVolumeHelper {
     static let shared = SystemVolumeHelper()
-    private let volumeView = MPVolumeView(frame: CGRect(x: -1000, y: -1000, width: 1, height: 1))
+    let volumeView = MPVolumeView(frame: CGRect(x: 0, y: 0, width: 1, height: 1))
 
     private var slider: UISlider? {
         volumeView.subviews.first(where: { $0 is UISlider }) as? UISlider

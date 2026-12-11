@@ -1,42 +1,85 @@
 import SwiftUI
+import UIKit
 
 struct LiveView: View {
     @ObservedObject var tg: TelegramService
     @ObservedObject var dl: FastDownloadManager
     let onPlay: (PlayerLaunchItem) -> Void
 
+    @State private var directURL = ""
+    @State private var directName = ""
+
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 10) {
                 header
 
-                if tg.activeDownloads.isEmpty && dl.downloads.filter({ $0.status == .downloading }).isEmpty {
+                // 25-connection HTTP fast downloader
+                GlassCard {
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack {
+                            Text("Fast URL Download (25x)")
+                                .font(.subheadline.bold())
+                                .foregroundColor(VDriveTheme.textPrimary)
+                            Spacer()
+                            Button("Paste & Go") {
+                                if let clip = UIPasteboard.general.string?.trimmingCharacters(in: .whitespacesAndNewlines),
+                                   let u = URL(string: clip), u.scheme?.hasPrefix("http") == true {
+                                    let name = u.lastPathComponent.isEmpty ? "video.mp4" : u.lastPathComponent
+                                    dl.enqueueHTTPDownload(title: name, fileName: name, urlString: u.absoluteString)
+                                }
+                            }
+                            .font(.caption.bold())
+                            .foregroundColor(VDriveTheme.accent)
+                        }
+
+                        TextField("https://... direct file link", text: $directURL)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                            .darkInput()
+
+                        HStack(spacing: 8) {
+                            TextField("File name (optional)", text: $directName)
+                                .darkInput()
+                            Button("Download") {
+                                guard let u = URL(string: directURL.trimmingCharacters(in: .whitespacesAndNewlines)) else { return }
+                                let trimmed = directName.trimmingCharacters(in: .whitespacesAndNewlines)
+                                let name = trimmed.isEmpty ? (u.lastPathComponent.isEmpty ? "video.mp4" : u.lastPathComponent) : trimmed
+                                dl.enqueueHTTPDownload(title: name, fileName: name, urlString: u.absoluteString)
+                                directURL = ""
+                                directName = ""
+                            }
+                            .buttonStyle(.borderedProminent)
+                            .tint(VDriveTheme.accent)
+                        }
+                    }
+                }
+
+                if tg.activeDownloads.isEmpty && dl.downloads.isEmpty {
                     GlassCard {
-                        VStack(spacing: 10) {
-                            Image(systemName: "bolt.horizontal.circle")
-                                .font(.system(size: 40))
-                                .foregroundColor(VDriveTheme.accent)
-                            Text("No active live transfers")
+                        VStack(spacing: 8) {
+                            Text("No active transfers")
                                 .font(.headline)
                                 .foregroundColor(VDriveTheme.textPrimary)
-                            Text("Start a movie or file download in Library (Telegram) or Drive, and tap Watch Live to stream instantly while it downloads at full speed.")
-                                .font(.subheadline)
+                            Text("Forward a file to Saved Messages in Telegram, or paste any direct URL above.")
+                                .font(.caption)
                                 .foregroundColor(VDriveTheme.textDim)
                                 .multilineTextAlignment(.center)
                         }
                         .frame(maxWidth: .infinity)
-                        .padding(.vertical, 14)
+                        .padding(.vertical, 10)
                     }
                 }
 
+                // Active Telegram downloads
                 ForEach(Array(tg.activeDownloads.values), id: \.id) { item in
                     GlassCard {
-                        VStack(alignment: .leading, spacing: 10) {
+                        VStack(alignment: .leading, spacing: 8) {
                             HStack {
                                 Image(systemName: "paperplane.fill")
                                     .foregroundColor(VDriveTheme.accent)
                                 Text(item.fileName)
-                                    .font(.headline)
+                                    .font(.subheadline.bold())
                                     .foregroundColor(VDriveTheme.textPrimary)
                                     .lineLimit(1)
                                 Spacer()
@@ -60,8 +103,8 @@ struct LiveView: View {
                                 } label: {
                                     Label("Watch Live", systemImage: "play.fill")
                                         .font(.caption.bold())
-                                        .padding(.horizontal, 12)
-                                        .padding(.vertical, 6)
+                                        .padding(.horizontal, 10)
+                                        .padding(.vertical, 5)
                                         .background(Capsule().fill(VDriveTheme.accent))
                                         .foregroundColor(.black)
                                 }
@@ -77,33 +120,66 @@ struct LiveView: View {
                     }
                 }
 
-                ForEach(dl.downloads.filter { $0.status == .downloading }) { item in
+                // HTTP downloads (active, paused, completed)
+                ForEach(dl.downloads) { item in
                     GlassCard {
                         VStack(alignment: .leading, spacing: 8) {
                             HStack {
-                                Image(systemName: "bolt.fill")
-                                    .foregroundColor(VDriveTheme.accentWarm)
                                 Text(item.title)
-                                    .font(.headline)
+                                    .font(.subheadline.bold())
                                     .foregroundColor(VDriveTheme.textPrimary)
                                     .lineLimit(1)
                                 Spacer()
-                                Text(Formatters.speed(item.speedBytesPerSec))
-                                    .font(.caption.monospacedDigit().bold())
-                                    .foregroundColor(VDriveTheme.success)
+                                Text(item.status.rawValue.capitalized)
+                                    .font(.caption.bold())
+                                    .foregroundColor(statusColor(item.status))
                             }
-                            ProgressView(value: item.progress)
-                                .tint(VDriveTheme.accentWarm)
+
+                            if item.totalBytes > 0 {
+                                ProgressView(value: item.progress)
+                                    .tint(VDriveTheme.accentWarm)
+                            }
+
                             HStack {
                                 Text("\(Formatters.bytes(item.downloadedBytes)) / \(Formatters.bytes(item.totalBytes))")
                                     .font(.caption.monospacedDigit())
                                     .foregroundColor(VDriveTheme.textDim)
-                                Spacer()
-                                Button("Pause") {
-                                    dl.pauseDownload(id: item.id)
+                                if item.status == .downloading {
+                                    Text("• \(Formatters.speed(item.speedBytesPerSec))")
+                                        .font(.caption.monospacedDigit().bold())
+                                        .foregroundColor(VDriveTheme.success)
                                 }
-                                .font(.caption.bold())
-                                .foregroundColor(VDriveTheme.accent)
+                                Spacer()
+
+                                if item.status == .downloading {
+                                    Button("Pause") { dl.pauseDownload(id: item.id) }
+                                        .font(.caption.bold())
+                                        .foregroundColor(VDriveTheme.accent)
+                                } else if item.status == .paused || item.status == .failed {
+                                    Button("Resume") { dl.startHTTPDownload(id: item.id) }
+                                        .font(.caption.bold())
+                                        .foregroundColor(VDriveTheme.accent)
+                                } else if item.status == .completed, let path = item.localPath, item.isVideo {
+                                    Button("Play") {
+                                        onPlay(PlayerLaunchItem(title: item.title, url: URL(fileURLWithPath: path), resumeKey: item.fileName))
+                                    }
+                                    .font(.caption.bold())
+                                    .foregroundColor(VDriveTheme.accent)
+                                }
+
+                                Button {
+                                    dl.removeDownload(id: item.id)
+                                } label: {
+                                    Image(systemName: "trash")
+                                        .font(.caption)
+                                        .foregroundColor(VDriveTheme.danger)
+                                }
+                            }
+
+                            if let err = item.errorMessage {
+                                Text(err)
+                                    .font(.caption2)
+                                    .foregroundColor(VDriveTheme.danger)
                             }
                         }
                     }
@@ -113,20 +189,29 @@ struct LiveView: View {
         }
     }
 
+    private func statusColor(_ status: DownloadStatus) -> Color {
+        switch status {
+        case .completed: return VDriveTheme.success
+        case .downloading: return VDriveTheme.accent
+        case .failed: return VDriveTheme.danger
+        default: return VDriveTheme.textDim
+        }
+    }
+
     private var header: some View {
         HStack {
-            VStack(alignment: .leading, spacing: 2) {
-                Text("vdrive")
-                    .font(.largeTitle.bold())
-                    .foregroundColor(VDriveTheme.textPrimary)
-                Text("Superfast Telegram & Cloud Streamer")
+            Text("vdrive")
+                .font(.title.bold())
+                .foregroundColor(VDriveTheme.textPrimary)
+            Spacer()
+            HStack(spacing: 6) {
+                Circle()
+                    .fill(tg.authStep == .ready ? VDriveTheme.success : VDriveTheme.accentWarm)
+                    .frame(width: 8, height: 8)
+                Text(tg.authStep == .ready ? "TG Ready" : "TG Offline")
                     .font(.caption)
                     .foregroundColor(VDriveTheme.textDim)
             }
-            Spacer()
-            Circle()
-                .fill(tg.authStep == .ready ? VDriveTheme.success : VDriveTheme.accentWarm)
-                .frame(width: 10, height: 10)
         }
     }
 }

@@ -147,6 +147,7 @@ final class LocalStreamServer {
         let chunkSize = 512 * 1024
         let prefetchWindow: Int64 = 16 * 1024 * 1024
         var handle: FileHandle?
+        defer { try? handle?.close() }
 
         while cursor <= actualEnd {
             let prefix = await TelegramService.shared.downloadedPrefixSize(fileId: fileId, offset: cursor)
@@ -180,7 +181,6 @@ final class LocalStreamServer {
             if !ok { break }
             cursor += Int64(chunk.count)
         }
-        try? handle?.close()
         conn.cancel()
     }
 
