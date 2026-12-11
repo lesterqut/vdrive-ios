@@ -9,19 +9,16 @@ struct BotDriveView: View {
 
     var body: some View {
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: 10) {
-                Text("Bot & Drive")
-                    .font(.largeTitle.bold())
+            LazyVStack(alignment: .leading, spacing: 12) {
+                Text("Drive")
+                    .font(.title.bold())
                     .foregroundColor(VDriveTheme.textPrimary)
 
                 GlassCard {
                     VStack(alignment: .leading, spacing: 10) {
-                        Text("vdrive Server Pipeline")
-                            .font(.headline)
+                        Text("Server Pairing")
+                            .font(.subheadline.bold())
                             .foregroundColor(VDriveTheme.textPrimary)
-                        Text("Send a file to the bot in Telegram → Server → Google Drive → Superfast multi-connection download to your iPhone.")
-                            .font(.caption)
-                            .foregroundColor(VDriveTheme.textDim)
 
                         TextField("Server URL", text: $api.serverURL)
                             .textInputAutocapitalization(.never)
@@ -29,32 +26,42 @@ struct BotDriveView: View {
                             .darkInput()
 
                         if !api.isConnected {
-                            HStack {
+                            HStack(spacing: 10) {
                                 TextField("Pairing code", text: $pairCode)
                                     .textInputAutocapitalization(.never)
                                     .darkInput()
-                                Button("Pair") {
+                                Button {
                                     Task { await api.pair(withCode: pairCode) }
+                                } label: {
+                                    Text("Pair")
+                                        .font(.caption.bold())
+                                        .fixedSize()
+                                        .padding(.horizontal, 16)
+                                        .padding(.vertical, 10)
+                                        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.white))
+                                        .foregroundColor(.black)
                                 }
-                                .buttonStyle(.borderedProminent)
-                                .tint(VDriveTheme.accent)
+                                .buttonStyle(.plain)
                             }
                         } else {
                             HStack {
-                                Label(api.statusText, systemImage: "checkmark.seal.fill")
+                                Text(api.statusText)
                                     .font(.caption.bold())
-                                    .foregroundColor(VDriveTheme.success)
+                                    .foregroundColor(VDriveTheme.textPrimary)
                                 Spacer()
                                 Button("Refresh") {
                                     Task { await api.fetchFiles() }
                                 }
                                 .font(.caption.bold())
-                                .foregroundColor(VDriveTheme.accent)
+                                .foregroundColor(VDriveTheme.textPrimary)
+                                .buttonStyle(.plain)
+
                                 Button("Unpair") {
                                     api.disconnect()
                                 }
                                 .font(.caption.bold())
-                                .foregroundColor(VDriveTheme.danger)
+                                .foregroundColor(VDriveTheme.textDim)
+                                .buttonStyle(.plain)
                             }
                         }
                     }
@@ -62,10 +69,10 @@ struct BotDriveView: View {
 
                 ForEach(api.serverFiles) { item in
                     GlassCard {
-                        HStack {
-                            VStack(alignment: .leading, spacing: 4) {
+                        HStack(spacing: 12) {
+                            VStack(alignment: .leading, spacing: 3) {
                                 Text(item.name)
-                                    .font(.headline)
+                                    .font(.subheadline.weight(.semibold))
                                     .foregroundColor(VDriveTheme.textPrimary)
                                     .lineLimit(1)
                                 Text("\(Formatters.bytes(item.size)) • \(item.status)")
@@ -74,19 +81,23 @@ struct BotDriveView: View {
                             }
                             Spacer()
                             if let urlStr = item.downloadUrl {
-                                Button("Fast Download") {
+                                Button {
                                     dl.enqueueHTTPDownload(
                                         title: item.name,
                                         fileName: item.name,
                                         urlString: urlStr,
                                         headers: ["X-Key": api.pairingKey]
                                     )
+                                } label: {
+                                    Text("Download")
+                                        .font(.caption.bold())
+                                        .fixedSize()
+                                        .padding(.horizontal, 12)
+                                        .padding(.vertical, 7)
+                                        .background(Capsule().fill(Color.white))
+                                        .foregroundColor(.black)
                                 }
-                                .font(.caption.bold())
-                                .padding(.horizontal, 12)
-                                .padding(.vertical, 6)
-                                .background(Capsule().fill(VDriveTheme.accent))
-                                .foregroundColor(.black)
+                                .buttonStyle(.plain)
                             }
                         }
                     }

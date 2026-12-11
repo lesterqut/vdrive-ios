@@ -2,22 +2,22 @@ import SwiftUI
 
 enum VDriveTheme {
     static let bg = Color.black
-    static let surface = Color(red: 0.08, green: 0.08, blue: 0.09)
-    static let surfaceAlt = Color(red: 0.12, green: 0.12, blue: 0.14)
-    static let border = Color.white.opacity(0.10)
-    static let accent = Color(red: 0.22, green: 0.74, blue: 0.97)
-    static let accentWarm = Color(red: 0.98, green: 0.56, blue: 0.24)
-    static let success = Color(red: 0.22, green: 0.85, blue: 0.52)
-    static let danger = Color(red: 0.96, green: 0.30, blue: 0.36)
-    static let textPrimary = Color(white: 0.95)
-    static let textDim = Color(white: 0.54)
+    static let surface = Color(white: 0.06)
+    static let surfaceAlt = Color(white: 0.12)
+    static let border = Color.white.opacity(0.11)
+    static let accent = Color.white
+    static let accentWarm = Color(white: 0.72)
+    static let success = Color(white: 0.86)
+    static let danger = Color(white: 0.58)
+    static let textPrimary = Color(white: 0.96)
+    static let textDim = Color(white: 0.52)
 }
 
 struct GlassCard<Content: View>: View {
     let padding: CGFloat
     @ViewBuilder let content: () -> Content
 
-    init(padding: CGFloat = 12, @ViewBuilder content: @escaping () -> Content) {
+    init(padding: CGFloat = 14, @ViewBuilder content: @escaping () -> Content) {
         self.padding = padding
         self.content = content
     }
@@ -31,7 +31,7 @@ struct GlassCard<Content: View>: View {
             )
             .overlay(
                 RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .stroke(VDriveTheme.border, lineWidth: 0.7)
+                    .stroke(VDriveTheme.border, lineWidth: 0.6)
             )
     }
 }
@@ -40,7 +40,7 @@ struct DarkInputModifier: ViewModifier {
     func body(content: Content) -> some View {
         content
             .padding(.horizontal, 12)
-            .padding(.vertical, 9)
+            .padding(.vertical, 10)
             .foregroundColor(VDriveTheme.textPrimary)
             .background(
                 RoundedRectangle(cornerRadius: 10, style: .continuous)
@@ -48,7 +48,7 @@ struct DarkInputModifier: ViewModifier {
             )
             .overlay(
                 RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .stroke(VDriveTheme.border, lineWidth: 0.7)
+                    .stroke(VDriveTheme.border, lineWidth: 0.6)
             )
     }
 }

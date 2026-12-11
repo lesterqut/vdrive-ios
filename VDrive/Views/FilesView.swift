@@ -17,98 +17,104 @@ struct FilesView: View {
 
     var body: some View {
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: 10) {
+            LazyVStack(alignment: .leading, spacing: 12) {
                 HStack {
                     Text("Files")
-                        .font(.largeTitle.bold())
+                        .font(.title.bold())
                         .foregroundColor(VDriveTheme.textPrimary)
                     Spacer()
                     Button {
                         dl.refreshLocalFiles()
                     } label: {
                         Image(systemName: "arrow.clockwise")
-                            .foregroundColor(VDriveTheme.accent)
+                            .font(.body)
+                            .foregroundColor(VDriveTheme.textPrimary)
+                            .padding(8)
                     }
+                    .buttonStyle(.plain)
                 }
 
                 GlassCard(padding: 10) {
-                    HStack {
+                    HStack(spacing: 8) {
                         Image(systemName: "magnifyingglass")
                             .foregroundColor(VDriveTheme.textDim)
-                        TextField("Filter local files...", text: $query)
+                        TextField("Filter files...", text: $query)
                             .foregroundColor(VDriveTheme.textPrimary)
                     }
                 }
 
                 if filtered.isEmpty {
                     GlassCard {
-                        Text("No downloaded files yet. Files downloaded from Telegram or Drive appear here and in the iOS Files app under VDrive.")
+                        Text("No files yet.")
                             .font(.subheadline)
                             .foregroundColor(VDriveTheme.textDim)
+                            .frame(maxWidth: .infinity, alignment: .leading)
                     }
                 }
 
                 ForEach(filtered) { file in
                     GlassCard {
-                        HStack(spacing: 12) {
-                            Image(systemName: file.isVideo ? "film.fill" : "doc.fill")
-                                .font(.title2)
-                                .foregroundColor(VDriveTheme.accent)
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(file.name)
-                                    .font(.headline)
-                                    .foregroundColor(VDriveTheme.textPrimary)
-                                    .lineLimit(1)
-                                HStack(spacing: 6) {
-                                    Text(Formatters.bytes(file.sizeBytes))
-                                        .font(.caption.monospacedDigit())
-                                        .foregroundColor(VDriveTheme.textDim)
-                                    if file.isPartial {
-                                        Text("Partial")
-                                            .font(.caption2.bold())
-                                            .padding(.horizontal, 6)
-                                            .padding(.vertical, 2)
-                                            .background(Capsule().fill(VDriveTheme.accentWarm.opacity(0.22)))
-                                            .foregroundColor(VDriveTheme.accentWarm)
-                                    }
-                                }
-                            }
-                            Spacer()
+                        VStack(alignment: .leading, spacing: 10) {
+                            Text(file.name)
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundColor(VDriveTheme.textPrimary)
+                                .lineLimit(2)
 
-                            if file.isVideo {
-                                Button {
-                                    onPlay(PlayerLaunchItem(title: file.name, url: file.url, resumeKey: file.name))
-                                } label: {
-                                    Image(systemName: "play.circle.fill")
-                                        .font(.title2)
-                                        .foregroundColor(VDriveTheme.accent)
-                                }
-                            }
-
-                            Button {
-                                dl.deleteLocalFile(file)
-                            } label: {
-                                Image(systemName: "trash")
-                                    .font(.body)
-                                    .foregroundColor(VDriveTheme.danger)
-                            }
-                            .padding(.horizontal, 4)
-
-                            Menu {
-                                Button("Share / Export") {
-                                    shareURL = file.url
-                                }
-                                Button("Rename") {
-                                    renameText = file.name
-                                    renamingFile = file
-                                }
-                                Button("Delete", role: .destructive) {
-                                    dl.deleteLocalFile(file)
-                                }
-                            } label: {
-                                Image(systemName: "ellipsis.circle")
-                                    .font(.title3)
+                            HStack(spacing: 10) {
+                                Text(Formatters.bytes(file.sizeBytes))
+                                    .font(.caption.monospacedDigit())
                                     .foregroundColor(VDriveTheme.textDim)
+
+                                if file.isPartial {
+                                    Text("Partial")
+                                        .font(.caption2.bold())
+                                        .fixedSize(horizontal: true, vertical: false)
+                                        .padding(.horizontal, 8)
+                                        .padding(.vertical, 3)
+                                        .background(Capsule().fill(Color.white.opacity(0.14)))
+                                        .foregroundColor(VDriveTheme.textPrimary)
+                                }
+
+                                Spacer()
+
+                                if file.isVideo {
+                                    Button {
+                                        onPlay(PlayerLaunchItem(title: file.name, url: file.url, resumeKey: file.name))
+                                    } label: {
+                                        Label("Play", systemImage: "play.fill")
+                                            .font(.caption.bold())
+                                            .fixedSize()
+                                            .padding(.horizontal, 12)
+                                            .padding(.vertical, 6)
+                                            .background(Capsule().fill(Color.white))
+                                            .foregroundColor(.black)
+                                    }
+                                    .buttonStyle(.plain)
+                                }
+
+                                Button {
+                                    dl.deleteLocalFile(file)
+                                } label: {
+                                    Image(systemName: "trash")
+                                        .font(.subheadline)
+                                        .foregroundColor(VDriveTheme.textDim)
+                                        .padding(6)
+                                }
+                                .buttonStyle(.plain)
+
+                                Menu {
+                                    Button("Share") { shareURL = file.url }
+                                    Button("Rename") {
+                                        renameText = file.name
+                                        renamingFile = file
+                                    }
+                                    Button("Delete", role: .destructive) { dl.deleteLocalFile(file) }
+                                } label: {
+                                    Image(systemName: "ellipsis")
+                                        .font(.subheadline)
+                                        .foregroundColor(VDriveTheme.textDim)
+                                        .padding(6)
+                                }
                             }
                         }
                     }

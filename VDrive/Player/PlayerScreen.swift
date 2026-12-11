@@ -28,6 +28,10 @@ private struct KSPlayerContainer: UIViewRepresentable {
         let view = IOSVideoPlayerView()
         view.backBlock = onClose
         let options = KSOptions()
+        options.hardwareDecode = true
+        options.asynchronousDecompression = true
+        options.preferredForwardBufferDuration = 2.0
+        options.maxBufferDuration = 15.0
         view.set(resource: KSPlayerResource(url: url, options: options, name: title))
         return view
     }
