@@ -46,6 +46,7 @@ final class TelegramService: ObservableObject {
     private var manager: TDLibClientManager?
     private var client: TDLibClient?
     private var lastBytesSample: [Int: (bytes: Int64, time: Foundation.Date)] = [:]
+    private var lastUIUpdate: [Int: Foundation.Date] = [:]
     private var selectedChatId: Int64?
 
     private init() {}
@@ -229,34 +230,27 @@ final class TelegramService: ObservableObject {
         return chat
     }
 
-    func loadChats(limit: Int = 50) async {
+    func loadChats(limit: Int = 35) async {
         guard let client else { return }
         isLoadingChats = true
         defer { isLoadingChats = false }
         _ = try? await client.loadChats(chatList: .chatListMain, limit: limit)
         guard let result = try? await client.getChats(chatList: .chatListMain, limit: limit) else { return }
+
         var loaded: [TgChatItem] = []
+        loaded.reserveCapacity(result.chatIds.count)
         for chatId in result.chatIds {
             if let chat = try? await client.getChat(chatId: chatId) {
-                var isBot = false
                 var isChannel = false
-                switch chat.type {
-                case .chatTypePrivate(let p):
-                    if let user = try? await client.getUser(userId: p.userId),
-                       case .userTypeBot = user.type {
-                        isBot = true
-                    }
-                case .chatTypeSupergroup(let sg):
+                if case .chatTypeSupergroup(let sg) = chat.type {
                     isChannel = sg.isChannel
-                default:
-                    break
                 }
                 let preview = extractMessagePreview(chat.lastMessage)
                 loaded.append(
                     TgChatItem(
                         id: chat.id,
                         title: chat.title,
-                        isBot: isBot,
+                        isBot: false,
                         isChannel: isChannel,
                         unreadCount: chat.unreadCount,
                         lastMessagePreview: preview
@@ -367,6 +361,14 @@ final class TelegramService: ObservableObject {
     private func handleFileUpdate(_ file: File) {
         let now = Foundation.Date()
         let downloaded = file.local.downloadedSize
+        let isDone = file.local.isDownloadingCompleted
+
+        // Throttle SwiftUI updates to every 0.45s unless completed so iPhone 7 UI stays smooth
+        if !isDone, let last = lastUIUpdate[file.id], now.timeIntervalSince(last) < 0.45 {
+            return
+        }
+        lastUIUpdate[file.id] = now
+
         if let prev = lastBytesSample[file.id] {
             let dt = now.timeIntervalSince(prev.time)
             if dt >= 0.4 {

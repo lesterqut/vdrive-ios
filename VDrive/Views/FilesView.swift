@@ -17,7 +17,7 @@ struct FilesView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 12) {
+            LazyVStack(alignment: .leading, spacing: 10) {
                 HStack {
                     Text("Files")
                         .font(.largeTitle.bold())
@@ -96,7 +96,6 @@ struct FilesView: View {
                 }
             }
             .padding()
-            .padding(.bottom, 84)
         }
         .onAppear { dl.refreshLocalFiles() }
         .alert("Rename File", isPresented: Binding(get: { renamingFile != nil }, set: { if !$0 { renamingFile = nil } })) {

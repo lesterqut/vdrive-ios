@@ -7,7 +7,7 @@ struct LiveView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
+            LazyVStack(alignment: .leading, spacing: 10) {
                 header
 
                 if tg.activeDownloads.isEmpty && dl.downloads.filter({ $0.status == .downloading }).isEmpty {
@@ -110,7 +110,6 @@ struct LiveView: View {
                 }
             }
             .padding()
-            .padding(.bottom, 84)
         }
     }
 

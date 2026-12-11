@@ -18,7 +18,7 @@ struct ToolsView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
+            LazyVStack(alignment: .leading, spacing: 10) {
                 Text("Video Tools")
                     .font(.largeTitle.bold())
                     .foregroundColor(VDriveTheme.textPrimary)
@@ -60,9 +60,9 @@ struct ToolsView: View {
                                 .font(.caption.monospacedDigit())
                                 .foregroundColor(VDriveTheme.textDim)
 
-                            Slider(value: $startSec, in: 0...max(1, totalSec - 1))
+                            Slider(value: $startSec, in: 0...max(0.5, totalSec - 0.5))
                                 .tint(VDriveTheme.accent)
-                            Slider(value: $endSec, in: min(totalSec, startSec + 1)...max(2, totalSec))
+                            Slider(value: $endSec, in: min(max(1.0, totalSec), startSec + 0.5)...max(1.5, totalSec))
                                 .tint(VDriveTheme.accentWarm)
 
                             Button("Export Trimmed Clip") {
@@ -130,7 +130,6 @@ struct ToolsView: View {
                 }
             }
             .padding()
-            .padding(.bottom, 84)
         }
         .onAppear { dl.refreshLocalFiles() }
     }

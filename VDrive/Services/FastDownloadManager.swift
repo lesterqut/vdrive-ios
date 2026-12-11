@@ -195,7 +195,7 @@ final class FastDownloadManager: ObservableObject {
         let ticker = Task {
             while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: 350_000_000)
-                let snap = await tracker.snapshot()
+                let snap = tracker.snapshot()
                 await MainActor.run {
                     if let i = self.downloads.firstIndex(where: { $0.id == id }) {
                         self.downloads[i].downloadedBytes = snap.bytes
@@ -323,8 +323,7 @@ private final class MultiRangeDownloader: NSObject, URLSessionDataDelegate {
         let fh = states[dataTask.taskIdentifier]?.fileHandle
         lock.unlock()
         fh?.write(data)
-        let count = Int64(data.count)
-        Task { await tracker.add(count) }
+        tracker.add(Int64(data.count))
     }
 
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
@@ -340,7 +339,8 @@ private final class MultiRangeDownloader: NSObject, URLSessionDataDelegate {
     }
 }
 
-private actor ProgressTracker {
+private final class ProgressTracker: @unchecked Sendable {
+    private let lock = NSLock()
     private var bytes: Int64 = 0
     private var lastSampleBytes: Int64 = 0
     private var lastSampleTime = Date()
@@ -351,10 +351,14 @@ private actor ProgressTracker {
     }
 
     func add(_ count: Int64) {
+        lock.lock()
         bytes += count
+        lock.unlock()
     }
 
     func snapshot() -> (bytes: Int64, speed: Double) {
+        lock.lock()
+        defer { lock.unlock() }
         let now = Date()
         let dt = max(0.1, now.timeIntervalSince(lastSampleTime))
         let delta = max(0, bytes - lastSampleBytes)

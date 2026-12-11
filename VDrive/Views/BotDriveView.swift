@@ -9,7 +9,7 @@ struct BotDriveView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
+            LazyVStack(alignment: .leading, spacing: 10) {
                 Text("Bot & Drive")
                     .font(.largeTitle.bold())
                     .foregroundColor(VDriveTheme.textPrimary)
@@ -93,7 +93,6 @@ struct BotDriveView: View {
                 }
             }
             .padding()
-            .padding(.bottom, 84)
         }
     }
 }

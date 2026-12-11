@@ -166,7 +166,7 @@ struct TelegramLibraryView: View {
 
     private var chatsListView: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 12) {
+            LazyVStack(alignment: .leading, spacing: 10) {
                 HStack {
                     VStack(alignment: .leading) {
                         Text("Telegram")
@@ -315,13 +315,12 @@ struct TelegramLibraryView: View {
                 }
             }
             .padding()
-            .padding(.bottom, 84)
         }
     }
 
     private func chatFilesView(chat: TgChatItem) -> some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 12) {
+            LazyVStack(alignment: .leading, spacing: 10) {
                 HStack {
                     Button {
                         selectedChat = nil
@@ -364,7 +363,6 @@ struct TelegramLibraryView: View {
                 }
             }
             .padding()
-            .padding(.bottom, 84)
         }
     }
 

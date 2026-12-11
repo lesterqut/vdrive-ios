@@ -13,9 +13,16 @@ struct PlayerScreen: View {
     @State private var showSubPicker = false
     @State private var gestureHUD: String?
     @State private var dragStartBrightness: CGFloat = UIScreen.main.brightness
+    @State private var dragStartVolume: Float = SystemVolumeHelper.shared.currentVolume
     @State private var dragStartSeekMs: Int32 = 0
     @State private var isDraggingSeek = false
+    @State private var dragMode: DragMode = .none
     @State private var sliderValue: Double = 0
+    @State private var hideTask: Task<Void, Never>?
+
+    private enum DragMode {
+        case none, seek, brightness, volume
+    }
 
     private let speeds: [Float] = [0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0, 3.0]
 
@@ -26,7 +33,7 @@ struct PlayerScreen: View {
             VLCVideoSurface(controller: player)
                 .ignoresSafeArea()
 
-            // Gesture overlay (MX Player style: left brightness, right volume, horizontal seek, double tap +-10s)
+            // Gesture layer behind controls
             GeometryReader { geo in
                 HStack(spacing: 0) {
                     Color.clear
@@ -37,11 +44,7 @@ struct PlayerScreen: View {
                             player.seek(bySeconds: -10)
                             flashHUD("-10s")
                         }
-                        .onTapGesture {
-                            withAnimation(.easeInOut(duration: 0.2)) {
-                                showControls.toggle()
-                            }
-                        }
+                        .onTapGesture { toggleControls() }
 
                     Color.clear
                         .contentShape(Rectangle())
@@ -49,12 +52,9 @@ struct PlayerScreen: View {
                         .onTapGesture(count: 2) {
                             guard !isLocked else { return }
                             player.togglePlayPause()
+                            scheduleAutoHide()
                         }
-                        .onTapGesture {
-                            withAnimation(.easeInOut(duration: 0.2)) {
-                                showControls.toggle()
-                            }
-                        }
+                        .onTapGesture { toggleControls() }
 
                     Color.clear
                         .contentShape(Rectangle())
@@ -64,66 +64,76 @@ struct PlayerScreen: View {
                             player.seek(bySeconds: 10)
                             flashHUD("+10s")
                         }
-                        .onTapGesture {
-                            withAnimation(.easeInOut(duration: 0.2)) {
-                                showControls.toggle()
-                            }
-                        }
+                        .onTapGesture { toggleControls() }
                 }
                 .gesture(
-                        DragGesture(minimumDistance: 14)
-                            .onChanged { value in
-                                guard !isLocked else { return }
-                                let dx = value.translation.width
-                                let dy = value.translation.height
-                                if abs(dx) > abs(dy) {
-                                    if !isDraggingSeek {
-                                        isDraggingSeek = true
-                                        dragStartSeekMs = player.currentTimeMs
-                                    }
-                                    let deltaSec = Int32(dx / 4.0)
-                                    let target = max(0, min(player.totalTimeMs, dragStartSeekMs + deltaSec * 1000))
-                                    sliderValue = Double(target)
-                                    let sign = deltaSec >= 0 ? "+" : "-"
-                                    gestureHUD = "\(Formatters.duration(Int(target / 1000))) (\(sign)\(abs(deltaSec))s)"
+                    DragGesture(minimumDistance: 16)
+                        .onChanged { value in
+                            guard !isLocked else { return }
+                            if dragMode == .none {
+                                let dx = abs(value.translation.width)
+                                let dy = abs(value.translation.height)
+                                if dx > dy {
+                                    dragMode = .seek
+                                    isDraggingSeek = true
+                                    dragStartSeekMs = player.currentTimeMs
                                 } else if value.startLocation.x < geo.size.width * 0.5 {
-                                    let delta = -dy / geo.size.height
-                                    let next = max(0.05, min(1.0, dragStartBrightness + delta))
-                                    UIScreen.main.brightness = next
-                                    gestureHUD = "Brightness \(Int(next * 100))%"
+                                    dragMode = .brightness
+                                    dragStartBrightness = UIScreen.main.brightness
                                 } else {
-                                    let pct = max(0, min(100, Int((1.0 - value.location.y / geo.size.height) * 100)))
-                                    player.mediaPlayer.audio?.volume = Int32(pct * 2)
-                                    gestureHUD = "Volume \(pct)%"
+                                    dragMode = .volume
+                                    dragStartVolume = SystemVolumeHelper.shared.currentVolume
                                 }
                             }
-                            .onEnded { value in
-                                if isDraggingSeek {
-                                    let deltaSec = Int32(value.translation.width / 4.0)
-                                    let target = max(0, min(player.totalTimeMs, dragStartSeekMs + deltaSec * 1000))
-                                    player.seek(toMs: target)
-                                    isDraggingSeek = false
-                                }
-                                dragStartBrightness = UIScreen.main.brightness
-                                DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
-                                    gestureHUD = nil
-                                }
+
+                            switch dragMode {
+                            case .seek:
+                                let deltaSec = Int32(value.translation.width / 3.5)
+                                let target = max(0, min(player.totalTimeMs, dragStartSeekMs + deltaSec * 1000))
+                                sliderValue = Double(target)
+                                let sign = deltaSec >= 0 ? "+" : "-"
+                                gestureHUD = "\(Formatters.duration(Int(target / 1000))) (\(sign)\(abs(deltaSec))s)"
+                            case .brightness:
+                                let delta = -value.translation.height / 220.0
+                                let next = max(0.05, min(1.0, dragStartBrightness + delta))
+                                UIScreen.main.brightness = next
+                                gestureHUD = "Brightness \(Int(next * 100))%"
+                            case .volume:
+                                let delta = Float(-value.translation.height / 220.0)
+                                let next = max(0, min(1, dragStartVolume + delta))
+                                SystemVolumeHelper.shared.setVolume(next)
+                                gestureHUD = "Volume \(Int(next * 100))%"
+                            case .none:
+                                break
                             }
-                    )
+                        }
+                        .onEnded { value in
+                            if dragMode == .seek {
+                                let deltaSec = Int32(value.translation.width / 3.5)
+                                let target = max(0, min(player.totalTimeMs, dragStartSeekMs + deltaSec * 1000))
+                                player.seek(toMs: target)
+                                isDraggingSeek = false
+                            }
+                            dragMode = .none
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+                                gestureHUD = nil
+                            }
+                        }
+                )
             }
 
             if player.isBuffering {
                 ProgressView()
-                    .scaleEffect(1.4)
+                    .scaleEffect(1.3)
                     .tint(.white)
             }
 
             if let hud = gestureHUD {
                 Text(hud)
-                    .font(.system(size: 18, weight: .bold, design: .rounded))
+                    .font(.system(size: 16, weight: .semibold, design: .rounded))
                     .foregroundColor(.white)
-                    .padding(.horizontal, 18)
-                    .padding(.vertical, 10)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 8)
                     .background(Capsule().fill(Color.black.opacity(0.75)))
             }
 
@@ -135,8 +145,10 @@ struct PlayerScreen: View {
         .onAppear {
             dragStartBrightness = UIScreen.main.brightness
             player.load(url: item.url, resumeKey: item.resumeKey)
+            scheduleAutoHide()
         }
         .onDisappear {
+            hideTask?.cancel()
             player.stopAndSave()
         }
         .onChange(of: player.currentTimeMs) { ms in
@@ -155,10 +167,30 @@ struct PlayerScreen: View {
         }
     }
 
+    private func toggleControls() {
+        showControls.toggle()
+        if showControls {
+            scheduleAutoHide()
+        } else {
+            hideTask?.cancel()
+        }
+    }
+
+    private func scheduleAutoHide() {
+        hideTask?.cancel()
+        hideTask = Task {
+            try? await Task.sleep(nanoseconds: 3_500_000_000)
+            if !Task.isCancelled && !isDraggingSeek && !isLocked && player.isPlaying {
+                await MainActor.run {
+                    showControls = false
+                }
+            }
+        }
+    }
+
     private var controlsOverlay: some View {
-        VStack {
-            // Top bar
-            HStack(spacing: 14) {
+        VStack(spacing: 0) {
+            HStack(spacing: 12) {
                 Button {
                     dismiss()
                 } label: {
@@ -166,12 +198,12 @@ struct PlayerScreen: View {
                         .font(.title3.weight(.semibold))
                         .foregroundColor(.white)
                         .padding(10)
-                        .background(Circle().fill(Color.black.opacity(0.5)))
+                        .background(Circle().fill(Color.black.opacity(0.55)))
                 }
 
                 if !isLocked {
                     Text(item.title)
-                        .font(.headline)
+                        .font(.subheadline.weight(.semibold))
                         .foregroundColor(.white)
                         .lineLimit(1)
                 }
@@ -183,60 +215,63 @@ struct PlayerScreen: View {
                         showTracksSheet = true
                     } label: {
                         Image(systemName: "captions.bubble")
-                            .font(.title3)
+                            .font(.body)
                             .foregroundColor(.white)
                             .padding(10)
-                            .background(Circle().fill(Color.black.opacity(0.5)))
+                            .background(Circle().fill(Color.black.opacity(0.55)))
                     }
                 }
 
                 Button {
                     isLocked.toggle()
+                    scheduleAutoHide()
                 } label: {
                     Image(systemName: isLocked ? "lock.fill" : "lock.open")
-                        .font(.title3)
+                        .font(.body)
                         .foregroundColor(isLocked ? VDriveTheme.accent : .white)
                         .padding(10)
-                        .background(Circle().fill(Color.black.opacity(0.5)))
+                        .background(Circle().fill(Color.black.opacity(0.55)))
                 }
             }
-            .padding()
+            .padding(.horizontal)
+            .padding(.top, 12)
 
             Spacer()
 
             if !isLocked {
-                // Center play/pause & +-10s
-                HStack(spacing: 42) {
+                HStack(spacing: 44) {
                     Button {
                         player.seek(bySeconds: -10)
+                        scheduleAutoHide()
                     } label: {
                         Image(systemName: "gobackward.10")
-                            .font(.system(size: 32))
+                            .font(.system(size: 30))
                             .foregroundColor(.white)
                     }
 
                     Button {
                         player.togglePlayPause()
+                        scheduleAutoHide()
                     } label: {
                         Image(systemName: player.isPlaying ? "pause.circle.fill" : "play.circle.fill")
-                            .font(.system(size: 64))
+                            .font(.system(size: 58))
                             .foregroundColor(.white)
                     }
 
                     Button {
                         player.seek(bySeconds: 10)
+                        scheduleAutoHide()
                     } label: {
                         Image(systemName: "goforward.10")
-                            .font(.system(size: 32))
+                            .font(.system(size: 30))
                             .foregroundColor(.white)
                     }
                 }
 
                 Spacer()
 
-                // Bottom seek + MX/VLC action pills
-                VStack(spacing: 10) {
-                    HStack {
+                VStack(spacing: 8) {
+                    HStack(spacing: 10) {
                         Text(Formatters.duration(Int(sliderValue / 1000)))
                             .font(.caption.monospacedDigit())
                             .foregroundColor(.white)
@@ -248,6 +283,7 @@ struct PlayerScreen: View {
                                 isDraggingSeek = editing
                                 if !editing {
                                     player.seek(toMs: Int32(sliderValue))
+                                    scheduleAutoHide()
                                 }
                             }
                         )
@@ -258,11 +294,12 @@ struct PlayerScreen: View {
                             .foregroundColor(.white)
                     }
 
-                    HStack(spacing: 12) {
+                    HStack(spacing: 10) {
                         Menu {
                             ForEach(speeds, id: \.self) { sp in
                                 Button("\(String(format: "%.2gx", sp))") {
                                     player.setRate(sp)
+                                    scheduleAutoHide()
                                 }
                             }
                         } label: {
@@ -271,12 +308,14 @@ struct PlayerScreen: View {
 
                         Button {
                             player.cycleAspectMode()
+                            scheduleAutoHide()
                         } label: {
                             pillLabel(player.aspectMode.rawValue)
                         }
 
                         Button {
                             toggleABLoop()
+                            scheduleAutoHide()
                         } label: {
                             let label: String = {
                                 if player.abLoopA == nil { return "A-B" }
@@ -289,10 +328,10 @@ struct PlayerScreen: View {
                         Spacer()
                     }
                 }
-                .padding()
-                .background(
-                    LinearGradient(colors: [.clear, .black.opacity(0.8)], startPoint: .top, endPoint: .bottom)
-                )
+                .padding(.horizontal)
+                .padding(.bottom, 14)
+                .padding(.top, 10)
+                .background(Color.black.opacity(0.65))
             }
         }
     }

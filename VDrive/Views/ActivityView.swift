@@ -9,7 +9,7 @@ struct ActivityView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
+            LazyVStack(alignment: .leading, spacing: 10) {
                 Text("Activity")
                     .font(.largeTitle.bold())
                     .foregroundColor(VDriveTheme.textPrimary)
@@ -103,7 +103,6 @@ struct ActivityView: View {
                 }
             }
             .padding()
-            .padding(.bottom, 84)
         }
     }
 

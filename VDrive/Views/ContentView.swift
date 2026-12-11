@@ -7,13 +7,11 @@ struct ContentView: View {
 
     @State private var selectedTab: AppTab = .live
     @State private var playerItem: PlayerLaunchItem?
-    @Namespace private var tabNamespace
 
     var body: some View {
-        ZStack(alignment: .bottom) {
-            VDriveTheme.bg.ignoresSafeArea()
-
-            Group {
+        VStack(spacing: 0) {
+            ZStack {
+                VDriveTheme.bg.ignoresSafeArea()
                 switch selectedTab {
                 case .live:
                     LiveView(tg: tg, dl: dl) { playerItem = $0 }
@@ -31,71 +29,45 @@ struct ContentView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
 
-            liquidTabBar
+            dockedTabBar
         }
+        .background(VDriveTheme.bg.ignoresSafeArea())
         .fullScreenCover(item: $playerItem) { item in
             PlayerScreen(item: item)
         }
         .preferredColorScheme(.dark)
     }
 
-    private var liquidTabBar: some View {
-        HStack(spacing: 2) {
-            ForEach(AppTab.allCases) { tab in
-                let active = (tab == selectedTab)
-                Button {
-                    withAnimation(.spring(response: 0.28, dampingFraction: 0.78)) {
+    private var dockedTabBar: some View {
+        VStack(spacing: 0) {
+            Rectangle()
+                .fill(VDriveTheme.border)
+                .frame(height: 0.6)
+
+            HStack(spacing: 0) {
+                ForEach(AppTab.allCases) { tab in
+                    let active = (tab == selectedTab)
+                    Button {
                         selectedTab = tab
-                    }
-                } label: {
-                    VStack(spacing: 4) {
-                        Image(systemName: tab.icon)
-                            .font(.system(size: 17, weight: active ? .semibold : .regular))
-                            .scaleEffect(active ? 1.06 : 1.0)
-                        Text(tab.title)
-                            .font(.system(size: 10, weight: active ? .semibold : .medium))
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.8)
-                    }
-                    .foregroundColor(active ? VDriveTheme.accent : VDriveTheme.textDim)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 8)
-                    .background(
-                        ZStack {
-                            if active {
-                                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                                    .fill(VDriveTheme.accent.opacity(0.16))
-                                    .overlay(
-                                        RoundedRectangle(cornerRadius: 16, style: .continuous)
-                                            .stroke(VDriveTheme.accent.opacity(0.45), lineWidth: 0.8)
-                                    )
-                                    .matchedGeometryEffect(id: "activeTab", in: tabNamespace)
-                            }
+                    } label: {
+                        VStack(spacing: 3) {
+                            Image(systemName: tab.icon)
+                                .font(.system(size: 16, weight: active ? .semibold : .regular))
+                            Text(tab.title)
+                                .font(.system(size: 10, weight: active ? .semibold : .regular))
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.8)
                         }
-                    )
+                        .foregroundColor(active ? VDriveTheme.accent : VDriveTheme.textDim)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 8)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
                 }
-                .buttonStyle(.plain)
             }
+            .padding(.horizontal, 4)
+            .background(VDriveTheme.surface)
         }
-        .padding(5)
-        .background(
-            RoundedRectangle(cornerRadius: 22, style: .continuous)
-                .fill(Color(red: 0.07, green: 0.07, blue: 0.09).opacity(0.92))
-                .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 22, style: .continuous)
-                        .stroke(
-                            LinearGradient(
-                                colors: [Color.white.opacity(0.24), Color.white.opacity(0.06)],
-                                startPoint: .top,
-                                endPoint: .bottom
-                            ),
-                            lineWidth: 0.8
-                        )
-                )
-                .shadow(color: .black.opacity(0.55), radius: 16, y: 6)
-        )
-        .padding(.horizontal, 12)
-        .padding(.bottom, 6)
     }
 }

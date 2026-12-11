@@ -1,4 +1,5 @@
 import AVFoundation
+import MediaPlayer
 import MobileVLCKit
 import SwiftUI
 
@@ -27,6 +28,7 @@ final class VLCPlayerController: NSObject, ObservableObject, VLCMediaPlayerDeleg
 
     private var resumeKey: String = ""
     private var didRestorePosition = false
+    private var lastPublishedHalfSec: Int32 = -1
 
     override init() {
         super.init()
@@ -38,10 +40,14 @@ final class VLCPlayerController: NSObject, ObservableObject, VLCMediaPlayerDeleg
     func load(url: URL, resumeKey: String) {
         self.resumeKey = resumeKey
         self.didRestorePosition = false
+        self.lastPublishedHalfSec = -1
         let media = VLCMedia(url: url)
-        media.addOption(":network-caching=800")
-        media.addOption(":file-caching=500")
+        media.addOption(":network-caching=1200")
+        media.addOption(":file-caching=600")
         media.addOption(":avcodec-hw=any")
+        media.addOption(":videotoolbox")
+        media.addOption(":drop-late-frames")
+        media.addOption(":skip-frames")
         mediaPlayer.media = media
         mediaPlayer.play()
     }
@@ -87,7 +93,7 @@ final class VLCPlayerController: NSObject, ObservableObject, VLCMediaPlayerDeleg
         case .fill:
             mediaPlayer.videoAspectRatio = nil
             let screen = UIScreen.main.bounds
-            let ratio = "\(Int(screen.width)):\(Int(screen.height))"
+            let ratio = "\(Int(max(screen.width, screen.height))):\(Int(min(screen.width, screen.height)))"
             ratio.withCString { mediaPlayer.videoCropGeometry = UnsafeMutablePointer(mutating: $0) }
         case .ratio16x9:
             "16:9".withCString { mediaPlayer.videoAspectRatio = UnsafeMutablePointer(mutating: $0) }
@@ -156,12 +162,17 @@ final class VLCPlayerController: NSObject, ObservableObject, VLCMediaPlayerDeleg
     }
 
     func mediaPlayerTimeChanged(_ aNotification: Notification) {
+        let rawMs = mediaPlayer.time.intValue
+        let halfSec = rawMs / 500
+        guard halfSec != lastPublishedHalfSec else { return }
+        lastPublishedHalfSec = halfSec
+
         DispatchQueue.main.async {
-            self.currentTimeMs = self.mediaPlayer.time.intValue
+            self.currentTimeMs = rawMs
             if self.totalTimeMs <= 0 {
                 self.totalTimeMs = self.mediaPlayer.media?.length.intValue ?? 0
             }
-            if let a = self.abLoopA, let b = self.abLoopB, b > a, self.currentTimeMs >= b {
+            if let a = self.abLoopA, let b = self.abLoopB, b > a, rawMs >= b {
                 self.seek(toMs: a)
             }
         }
@@ -181,6 +192,26 @@ struct VLCVideoSurface: UIViewRepresentable {
     func updateUIView(_ uiView: UIView, context: Context) {
         if controller.mediaPlayer.drawable as? UIView !== uiView {
             controller.mediaPlayer.drawable = uiView
+        }
+    }
+}
+
+final class SystemVolumeHelper {
+    static let shared = SystemVolumeHelper()
+    private let volumeView = MPVolumeView(frame: CGRect(x: -1000, y: -1000, width: 1, height: 1))
+
+    private var slider: UISlider? {
+        volumeView.subviews.first(where: { $0 is UISlider }) as? UISlider
+    }
+
+    var currentVolume: Float {
+        slider?.value ?? AVAudioSession.sharedInstance().outputVolume
+    }
+
+    func setVolume(_ value: Float) {
+        let clamped = max(0, min(1, value))
+        if let s = slider {
+            s.value = clamped
         }
     }
 }

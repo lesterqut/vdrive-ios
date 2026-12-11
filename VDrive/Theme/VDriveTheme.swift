@@ -1,24 +1,23 @@
 import SwiftUI
 
 enum VDriveTheme {
-    static let bg = Color(red: 0.02, green: 0.02, blue: 0.03)
-    static let bgMid = Color(red: 0.05, green: 0.05, blue: 0.07)
-    static let card = Color.white.opacity(0.06)
-    static let cardElevated = Color.white.opacity(0.10)
-    static let border = Color.white.opacity(0.14)
+    static let bg = Color.black
+    static let surface = Color(red: 0.08, green: 0.08, blue: 0.09)
+    static let surfaceAlt = Color(red: 0.12, green: 0.12, blue: 0.14)
+    static let border = Color.white.opacity(0.10)
     static let accent = Color(red: 0.22, green: 0.74, blue: 0.97)
     static let accentWarm = Color(red: 0.98, green: 0.56, blue: 0.24)
     static let success = Color(red: 0.22, green: 0.85, blue: 0.52)
     static let danger = Color(red: 0.96, green: 0.30, blue: 0.36)
-    static let textPrimary = Color(white: 0.96)
-    static let textDim = Color(white: 0.56)
+    static let textPrimary = Color(white: 0.95)
+    static let textDim = Color(white: 0.54)
 }
 
 struct GlassCard<Content: View>: View {
     let padding: CGFloat
     @ViewBuilder let content: () -> Content
 
-    init(padding: CGFloat = 14, @ViewBuilder content: @escaping () -> Content) {
+    init(padding: CGFloat = 12, @ViewBuilder content: @escaping () -> Content) {
         self.padding = padding
         self.content = content
     }
@@ -27,25 +26,12 @@ struct GlassCard<Content: View>: View {
         content()
             .padding(padding)
             .background(
-                RoundedRectangle(cornerRadius: 18, style: .continuous)
-                    .fill(
-                        LinearGradient(
-                            colors: [Color.white.opacity(0.08), Color.white.opacity(0.03)],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        )
-                    )
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .fill(VDriveTheme.surface)
             )
             .overlay(
-                RoundedRectangle(cornerRadius: 18, style: .continuous)
-                    .stroke(
-                        LinearGradient(
-                            colors: [Color.white.opacity(0.22), Color.white.opacity(0.05)],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        ),
-                        lineWidth: 0.8
-                    )
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .stroke(VDriveTheme.border, lineWidth: 0.7)
             )
     }
 }
@@ -54,15 +40,15 @@ struct DarkInputModifier: ViewModifier {
     func body(content: Content) -> some View {
         content
             .padding(.horizontal, 12)
-            .padding(.vertical, 10)
+            .padding(.vertical, 9)
             .foregroundColor(VDriveTheme.textPrimary)
             .background(
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .fill(Color.white.opacity(0.07))
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .fill(VDriveTheme.surfaceAlt)
             )
             .overlay(
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .stroke(Color.white.opacity(0.14), lineWidth: 0.8)
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .stroke(VDriveTheme.border, lineWidth: 0.7)
             )
     }
 }
