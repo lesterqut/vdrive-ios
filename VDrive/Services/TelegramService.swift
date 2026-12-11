@@ -28,6 +28,16 @@ final class TelegramService: ObservableObject {
     @Published var isLoadingChats = false
     @Published var isLoadingFiles = false
     @Published var meUsername: String = ""
+    @Published var isBotSession = false
+    @Published var connectedBotUsername: String = UserDefaults.standard.string(forKey: "vdrive_connected_bot") ?? "" {
+        didSet { UserDefaults.standard.set(connectedBotUsername, forKey: "vdrive_connected_bot") }
+    }
+    @Published var connectedBotChatId: Int64 = Int64(UserDefaults.standard.integer(forKey: "vdrive_connected_bot_chat_id")) {
+        didSet { UserDefaults.standard.set(Int(connectedBotChatId), forKey: "vdrive_connected_bot_chat_id") }
+    }
+    @Published var autoDownloadFromBot: Bool = UserDefaults.standard.object(forKey: "vdrive_auto_dl_bot") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(autoDownloadFromBot, forKey: "vdrive_auto_dl_bot") }
+    }
 
     private var manager: TDLibClientManager?
     private var client: TDLibClient?
@@ -40,25 +50,29 @@ final class TelegramService: ObservableObject {
         guard client == nil else { return }
         let mgr = TDLibClientManager()
         self.manager = mgr
-        self.client = mgr.createClient { [weak self] data, _ in
+        self.client = mgr.createClient { [weak self] data, tdClient in
             guard let self else { return }
+            guard let update = try? tdClient.decoder.decode(Update.self, from: data) else { return }
             Task { @MainActor in
-                self.handleUpdateData(data)
+                self.handleUpdate(update)
             }
         }
         Task {
             _ = try? await client?.setLogVerbosityLevel(newVerbosityLevel: 1)
-            _ = try? await client?.getAuthorizationState()
+            if let state = try? await client?.getAuthorizationState() {
+                handleAuthState(state)
+            }
         }
     }
 
-    private func handleUpdateData(_ data: Data) {
-        guard let update = try? JSONDecoder().decode(Update.self, from: data) else { return }
+    private func handleUpdate(_ update: Update) {
         switch update {
         case .updateAuthorizationState(let stateUpdate):
             handleAuthState(stateUpdate.authorizationState)
         case .updateFile(let fileUpdate):
             handleFileUpdate(fileUpdate.file)
+        case .updateNewMessage(let msgUpdate):
+            handleNewMessage(msgUpdate.message)
         default:
             break
         }
@@ -145,6 +159,11 @@ final class TelegramService: ObservableObject {
         try await client.checkAuthenticationPassword(password: password)
     }
 
+    func sendBotToken(_ token: String) async throws {
+        guard let client else { return }
+        _ = try await client.checkAuthenticationBotToken(token: token.trimmingCharacters(in: .whitespacesAndNewlines))
+    }
+
     func resendCode() async throws {
         guard let client else { return }
         _ = try await client.resendAuthenticationCode(reason: nil)
@@ -161,6 +180,11 @@ final class TelegramService: ObservableObject {
     private func fetchMe() async {
         guard let client else { return }
         if let me = try? await client.getMe() {
+            if case .userTypeBot = me.type {
+                isBotSession = true
+            } else {
+                isBotSession = false
+            }
             let name = [me.firstName, me.lastName].filter { !$0.isEmpty }.joined(separator: " ")
             if let uname = me.usernames?.activeUsernames.first, !uname.isEmpty {
                 meUsername = "@\(uname)"
@@ -168,6 +192,28 @@ final class TelegramService: ObservableObject {
                 meUsername = name
             }
         }
+    }
+
+    private func handleNewMessage(_ msg: Message) {
+        guard let fileItem = extractFileItem(from: msg) else { return }
+        let shouldAutoDownload = isBotSession || (autoDownloadFromBot && connectedBotChatId != 0 && msg.chatId == connectedBotChatId)
+
+        if selectedChatId == msg.chatId || isBotSession {
+            if !currentFiles.contains(where: { $0.id == fileItem.id }) {
+                currentFiles.insert(fileItem, at: 0)
+            }
+        }
+
+        if shouldAutoDownload && !fileItem.isCompleted && !fileItem.isDownloading {
+            startFastDownload(item: fileItem)
+        }
+    }
+
+    func connectBot(username: String) async -> TgChatItem? {
+        guard let chat = await openBotChat(username: username) else { return nil }
+        connectedBotUsername = username.trimmingCharacters(in: .whitespacesAndNewlines)
+        connectedBotChatId = chat.id
+        return chat
     }
 
     func loadChats(limit: Int = 50) async {

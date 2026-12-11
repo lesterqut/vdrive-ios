@@ -5,6 +5,8 @@ struct TelegramLibraryView: View {
     let onPlay: (PlayerLaunchItem) -> Void
 
     @State private var phoneInput = ""
+    @State private var botTokenInput = ""
+    @State private var loginWithBotToken = false
     @State private var codeInput = ""
     @State private var passwordInput = ""
     @State private var authError: String?
@@ -55,21 +57,49 @@ struct TelegramLibraryView: View {
                         case .loading:
                             ProgressView().tint(VDriveTheme.accent)
                         case .waitPhoneNumber:
-                            TextField("+1 555 123 4567", text: $phoneInput)
-                                .keyboardType(.phonePad)
-                                .textFieldStyle(.roundedBorder)
-                            Button("Send Code") {
-                                Task {
-                                    do {
-                                        authError = nil
-                                        try await tg.sendPhoneNumber(phoneInput)
-                                    } catch {
-                                        authError = error.localizedDescription
+                            Picker("Login Mode", selection: $loginWithBotToken) {
+                                Text("Phone").tag(false)
+                                Text("Bot Token").tag(true)
+                            }
+                            .pickerStyle(.segmented)
+
+                            if loginWithBotToken {
+                                Text("Paste your @BotFather token. Any file sent to this bot will auto-download superfast.")
+                                    .font(.caption)
+                                    .foregroundColor(VDriveTheme.textDim)
+                                TextField("123456789:ABCdef...", text: $botTokenInput)
+                                    .textInputAutocapitalization(.never)
+                                    .autocorrectionDisabled()
+                                    .textFieldStyle(.roundedBorder)
+                                Button("Connect Bot") {
+                                    Task {
+                                        do {
+                                            authError = nil
+                                            try await tg.sendBotToken(botTokenInput)
+                                        } catch {
+                                            authError = error.localizedDescription
+                                        }
                                     }
                                 }
+                                .buttonStyle(.borderedProminent)
+                                .tint(VDriveTheme.accent)
+                            } else {
+                                TextField("+1 555 123 4567", text: $phoneInput)
+                                    .keyboardType(.phonePad)
+                                    .textFieldStyle(.roundedBorder)
+                                Button("Send Code") {
+                                    Task {
+                                        do {
+                                            authError = nil
+                                            try await tg.sendPhoneNumber(phoneInput)
+                                        } catch {
+                                            authError = error.localizedDescription
+                                        }
+                                    }
+                                }
+                                .buttonStyle(.borderedProminent)
+                                .tint(VDriveTheme.accent)
                             }
-                            .buttonStyle(.borderedProminent)
-                            .tint(VDriveTheme.accent)
 
                         case .waitCode:
                             TextField("5-digit code", text: $codeInput)
@@ -162,26 +192,58 @@ struct TelegramLibraryView: View {
                     .foregroundColor(VDriveTheme.danger)
                 }
 
-                // Quick open bot by username
-                GlassCard(padding: 10) {
-                    HStack {
-                        TextField("Open bot (@username)", text: $botUsername)
-                            .textInputAutocapitalization(.never)
-                            .autocorrectionDisabled()
-                            .foregroundColor(VDriveTheme.textPrimary)
-                        Button("Open") {
-                            Task {
-                                if let chat = await tg.openBotChat(username: botUsername) {
-                                    selectedChat = chat
-                                    await tg.loadMediaMessages(chatId: chat.id)
+                if tg.isBotSession {
+                    GlassCard {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text("Bot Live Receiver Active")
+                                .font(.headline)
+                                .foregroundColor(VDriveTheme.success)
+                            Text("Send any video or file to \(tg.meUsername.isEmpty ? "your bot" : tg.meUsername) in Telegram. It will automatically download here and appear in Live & Files.")
+                                .font(.caption)
+                                .foregroundColor(VDriveTheme.textDim)
+                        }
+                    }
+
+                    ForEach(tg.currentFiles) { item in
+                        fileRowCard(item)
+                    }
+                } else {
+                    // Connect Bot & Auto-Download
+                GlassCard(padding: 12) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack {
+                            Text("Connected Bot Auto-Download")
+                                .font(.subheadline.bold())
+                                .foregroundColor(VDriveTheme.textPrimary)
+                            Spacer()
+                            Toggle("", isOn: $tg.autoDownloadFromBot)
+                                .labelsHidden()
+                                .tint(VDriveTheme.accent)
+                        }
+                        HStack {
+                            TextField("Bot @username (e.g. @vdrivebot)", text: $botUsername)
+                                .textInputAutocapitalization(.never)
+                                .autocorrectionDisabled()
+                                .foregroundColor(VDriveTheme.textPrimary)
+                            Button("Connect") {
+                                Task {
+                                    if let chat = await tg.connectBot(username: botUsername) {
+                                        selectedChat = chat
+                                        await tg.loadMediaMessages(chatId: chat.id)
+                                    }
                                 }
                             }
+                            .font(.caption.bold())
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 6)
+                            .background(Capsule().fill(VDriveTheme.accent))
+                            .foregroundColor(.black)
                         }
-                        .font(.caption.bold())
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 6)
-                        .background(Capsule().fill(VDriveTheme.accent))
-                        .foregroundColor(.black)
+                        if !tg.connectedBotUsername.isEmpty {
+                            Text("Watching \(tg.connectedBotUsername) — send a file to this bot in Telegram to auto-download.")
+                                .font(.caption2)
+                                .foregroundColor(VDriveTheme.success)
+                        }
                     }
                 }
 
@@ -219,6 +281,7 @@ struct TelegramLibraryView: View {
                             }
                         }
                     }
+                }
                 }
             }
             .padding()
@@ -267,84 +330,88 @@ struct TelegramLibraryView: View {
                 }
 
                 ForEach(tg.currentFiles) { item in
-                    GlassCard {
-                        VStack(alignment: .leading, spacing: 8) {
-                            Text(item.fileName)
-                                .font(.headline)
-                                .foregroundColor(VDriveTheme.textPrimary)
-                                .lineLimit(2)
-
-                            HStack {
-                                Text(Formatters.bytes(item.totalBytes))
-                                    .font(.caption.monospacedDigit())
-                                    .foregroundColor(VDriveTheme.textDim)
-                                if item.durationSec > 0 {
-                                    Text("• \(Formatters.duration(item.durationSec))")
-                                        .font(.caption.monospacedDigit())
-                                        .foregroundColor(VDriveTheme.textDim)
-                                }
-                                Spacer()
-                                if item.isDownloading {
-                                    Text(Formatters.speed(tg.fileSpeeds[item.fileId] ?? 0))
-                                        .font(.caption.monospacedDigit().bold())
-                                        .foregroundColor(VDriveTheme.success)
-                                }
-                            }
-
-                            if item.isDownloading || (item.downloadedBytes > 0 && !item.isCompleted) {
-                                ProgressView(value: item.progress)
-                                    .tint(VDriveTheme.accent)
-                            }
-
-                            HStack(spacing: 10) {
-                                Button {
-                                    if item.isCompleted, let path = item.localPath {
-                                        let url = URL(fileURLWithPath: path)
-                                        onPlay(PlayerLaunchItem(title: item.fileName, url: url, resumeKey: "tg_\(item.fileId)"))
-                                    } else {
-                                        tg.startFastDownload(item: item)
-                                        if let url = LocalStreamServer.shared.streamURL(forTgFileId: item.fileId, fileName: item.fileName) {
-                                            onPlay(PlayerLaunchItem(title: item.fileName, url: url, resumeKey: "tg_\(item.fileId)"))
-                                        }
-                                    }
-                                } label: {
-                                    Label(item.isCompleted ? "Play" : "Stream", systemImage: "play.fill")
-                                        .font(.caption.bold())
-                                        .padding(.horizontal, 12)
-                                        .padding(.vertical, 6)
-                                        .background(Capsule().fill(VDriveTheme.accent))
-                                        .foregroundColor(.black)
-                                }
-
-                                if item.isDownloading {
-                                    Button("Cancel") {
-                                        tg.cancelDownload(fileId: item.fileId)
-                                    }
-                                    .font(.caption.bold())
-                                    .foregroundColor(VDriveTheme.danger)
-                                } else if !item.isCompleted {
-                                    Button {
-                                        tg.startFastDownload(item: item)
-                                    } label: {
-                                        Label("Fast Download", systemImage: "arrow.down.circle.fill")
-                                            .font(.caption.bold())
-                                            .padding(.horizontal, 12)
-                                            .padding(.vertical, 6)
-                                            .background(Capsule().fill(Color.white.opacity(0.14)))
-                                            .foregroundColor(VDriveTheme.textPrimary)
-                                    }
-                                } else {
-                                    Label("Saved", systemImage: "checkmark.circle.fill")
-                                        .font(.caption.bold())
-                                        .foregroundColor(VDriveTheme.success)
-                                }
-                            }
-                        }
-                    }
+                    fileRowCard(item)
                 }
             }
             .padding()
             .padding(.bottom, 84)
+        }
+    }
+
+    private func fileRowCard(_ item: TgFileItem) -> some View {
+        GlassCard {
+            VStack(alignment: .leading, spacing: 8) {
+                Text(item.fileName)
+                    .font(.headline)
+                    .foregroundColor(VDriveTheme.textPrimary)
+                    .lineLimit(2)
+
+                HStack {
+                    Text(Formatters.bytes(item.totalBytes))
+                        .font(.caption.monospacedDigit())
+                        .foregroundColor(VDriveTheme.textDim)
+                    if item.durationSec > 0 {
+                        Text("• \(Formatters.duration(item.durationSec))")
+                            .font(.caption.monospacedDigit())
+                            .foregroundColor(VDriveTheme.textDim)
+                    }
+                    Spacer()
+                    if item.isDownloading {
+                        Text(Formatters.speed(tg.fileSpeeds[item.fileId] ?? 0))
+                            .font(.caption.monospacedDigit().bold())
+                            .foregroundColor(VDriveTheme.success)
+                    }
+                }
+
+                if item.isDownloading || (item.downloadedBytes > 0 && !item.isCompleted) {
+                    ProgressView(value: item.progress)
+                        .tint(VDriveTheme.accent)
+                }
+
+                HStack(spacing: 10) {
+                    Button {
+                        if item.isCompleted, let path = item.localPath {
+                            let url = URL(fileURLWithPath: path)
+                            onPlay(PlayerLaunchItem(title: item.fileName, url: url, resumeKey: "tg_\(item.fileId)"))
+                        } else {
+                            tg.startFastDownload(item: item)
+                            if let url = LocalStreamServer.shared.streamURL(forTgFileId: item.fileId, fileName: item.fileName) {
+                                onPlay(PlayerLaunchItem(title: item.fileName, url: url, resumeKey: "tg_\(item.fileId)"))
+                            }
+                        }
+                    } label: {
+                        Label(item.isCompleted ? "Play" : "Stream", systemImage: "play.fill")
+                            .font(.caption.bold())
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 6)
+                            .background(Capsule().fill(VDriveTheme.accent))
+                            .foregroundColor(.black)
+                    }
+
+                    if item.isDownloading {
+                        Button("Cancel") {
+                            tg.cancelDownload(fileId: item.fileId)
+                        }
+                        .font(.caption.bold())
+                        .foregroundColor(VDriveTheme.danger)
+                    } else if !item.isCompleted {
+                        Button {
+                            tg.startFastDownload(item: item)
+                        } label: {
+                            Label("Fast Download", systemImage: "arrow.down.circle.fill")
+                                .font(.caption.bold())
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 6)
+                                .background(Capsule().fill(Color.white.opacity(0.14)))
+                                .foregroundColor(VDriveTheme.textPrimary)
+                        }
+                    } else {
+                        Label("Saved", systemImage: "checkmark.circle.fill")
+                            .font(.caption.bold())
+                            .foregroundColor(VDriveTheme.success)
+                    }
+                }
+            }
         }
     }
 }
