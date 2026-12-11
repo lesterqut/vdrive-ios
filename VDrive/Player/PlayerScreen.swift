@@ -1,5 +1,4 @@
 import KSPlayer
-import KSPlayerUI
 import SwiftUI
 
 struct PlayerScreen: View {
@@ -29,7 +28,6 @@ private struct KSPlayerContainer: UIViewRepresentable {
         let view = IOSVideoPlayerView()
         view.backBlock = onClose
         let options = KSOptions()
-        options.isAutoPlay = true
         view.set(resource: KSPlayerResource(url: url, options: options, name: title))
         return view
     }

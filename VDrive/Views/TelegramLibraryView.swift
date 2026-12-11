@@ -251,11 +251,11 @@ struct TelegramLibraryView: View {
                                 .labelsHidden()
                                 .tint(VDriveTheme.accent)
                         }
-                        HStack {
+                        HStack(spacing: 10) {
                             TextField("Bot @username (e.g. @vdrivebot)", text: $botUsername)
                                 .textInputAutocapitalization(.never)
                                 .autocorrectionDisabled()
-                                .foregroundColor(VDriveTheme.textPrimary)
+                                .darkInput()
                             Button("Connect") {
                                 Task {
                                     if let chat = await tg.connectBot(username: botUsername) {
@@ -265,10 +265,11 @@ struct TelegramLibraryView: View {
                                 }
                             }
                             .font(.caption.bold())
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 6)
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 9)
                             .background(Capsule().fill(VDriveTheme.accent))
                             .foregroundColor(.black)
+                            .fixedSize()
                         }
                         if !tg.connectedBotUsername.isEmpty {
                             Text("Watching \(tg.connectedBotUsername) — send a file to this bot in Telegram to auto-download.")

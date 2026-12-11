@@ -402,6 +402,7 @@ final class TelegramService: ObservableObject {
                 activeDownloads[file.id] = active
             }
         }
+        BackgroundKeepAlive.shared.setActive(!activeDownloads.isEmpty, source: "tg")
     }
 
     private func copyCompletedFileToLibrary(file: File, name: String) {

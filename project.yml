@@ -11,7 +11,7 @@ packages:
     branch: main
   KSPlayer:
     url: https://github.com/kingslay/KSPlayer
-    branch: main
+    exactVersion: 2.3.4
 
 targets:
   VDrive:
@@ -39,5 +39,3 @@ targets:
       - package: TDLibKit
       - package: KSPlayer
         product: KSPlayer
-      - package: KSPlayer
-        product: KSPlayerUI

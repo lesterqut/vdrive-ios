@@ -89,6 +89,7 @@ final class FastDownloadManager: ObservableObject {
         downloads[idx].status = .downloading
         downloads[idx].errorMessage = nil
         saveMetadata()
+        BackgroundKeepAlive.shared.setActive(true, source: "http")
 
         let fileName = downloads[idx].fileName
         activeTasks[id]?.cancel()
@@ -263,6 +264,8 @@ final class FastDownloadManager: ObservableObject {
     }
 
     private func saveMetadata() {
+        let hasActive = downloads.contains { $0.status == .downloading }
+        BackgroundKeepAlive.shared.setActive(hasActive, source: "http")
         if let data = try? JSONEncoder().encode(downloads) {
             try? data.write(to: metadataURL)
         }
