@@ -140,24 +140,31 @@ final class LocalStreamServer {
             return
         }
 
-        await TelegramService.shared.seekStreamOffset(fileId: fileId, offset: start, chunkLimit: 6 * 1024 * 1024)
+        await TelegramService.shared.seekStreamOffset(fileId: fileId, offset: start, chunkLimit: 16 * 1024 * 1024)
 
         var cursor = start
-        let chunkSize = 256 * 1024
+        var lastPrefetchOffset: Int64 = start
+        let chunkSize = 512 * 1024
+        let prefetchWindow: Int64 = 16 * 1024 * 1024
         var handle: FileHandle?
 
         while cursor <= actualEnd {
             let prefix = await TelegramService.shared.downloadedPrefixSize(fileId: fileId, offset: cursor)
             if prefix <= 0 {
-                await TelegramService.shared.seekStreamOffset(fileId: fileId, offset: cursor, chunkLimit: 6 * 1024 * 1024)
-                try? await Task.sleep(nanoseconds: 120_000_000)
+                await TelegramService.shared.seekStreamOffset(fileId: fileId, offset: cursor, chunkLimit: prefetchWindow)
+                lastPrefetchOffset = cursor
+                try? await Task.sleep(nanoseconds: 40_000_000)
                 continue
+            }
+            if prefix < 4 * 1024 * 1024 && cursor - lastPrefetchOffset > 8 * 1024 * 1024 {
+                lastPrefetchOffset = cursor + prefix
+                await TelegramService.shared.seekStreamOffset(fileId: fileId, offset: lastPrefetchOffset, chunkLimit: prefetchWindow)
             }
             if handle == nil {
                 guard let latest = await TelegramService.shared.getFileInfo(fileId: fileId),
                       !latest.local.path.isEmpty,
                       let fh = FileHandle(forReadingAtPath: latest.local.path) else {
-                    try? await Task.sleep(nanoseconds: 100_000_000)
+                    try? await Task.sleep(nanoseconds: 40_000_000)
                     continue
                 }
                 handle = fh
@@ -166,7 +173,7 @@ final class LocalStreamServer {
             try? handle?.seek(toOffset: UInt64(cursor))
             let chunk = handle?.readData(ofLength: toRead) ?? Data()
             if chunk.isEmpty {
-                try? await Task.sleep(nanoseconds: 80_000_000)
+                try? await Task.sleep(nanoseconds: 30_000_000)
                 continue
             }
             let ok = await sendData(chunk, conn: conn)

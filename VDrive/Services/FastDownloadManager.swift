@@ -186,9 +186,16 @@ final class FastDownloadManager: ObservableObject {
             }
         }
 
-        let connections = 8
+        let connections = totalBytes > 16 * 1024 * 1024 ? 12 : 8
         let partSize = totalBytes / Int64(connections)
         let tracker = ProgressTracker(total: totalBytes)
+
+        let config = URLSessionConfiguration.default
+        config.httpMaximumConnectionsPerHost = 16
+        config.timeoutIntervalForRequest = 30
+        config.networkServiceType = .responsiveData
+        let session = URLSession(configuration: config)
+        defer { session.finishTasksAndInvalidate() }
 
         let ticker = Task {
             while !Task.isCancelled {
@@ -209,38 +216,20 @@ final class FastDownloadManager: ObservableObject {
                 let start = Int64(part) * partSize
                 let end = (part == connections - 1) ? (totalBytes - 1) : (start + partSize - 1)
                 group.addTask {
-                    try await self.downloadRangeChunk(url: url, dest: dest, start: start, end: end, headers: headers, tracker: tracker)
+                    try await self.downloadRangeChunk(session: session, url: url, dest: dest, start: start, end: end, headers: headers, tracker: tracker)
                 }
             }
             try await group.waitForAll()
         }
     }
 
-    private func downloadRangeChunk(url: URL, dest: URL, start: Int64, end: Int64, headers: [String: String], tracker: ProgressTracker) async throws {
+    private func downloadRangeChunk(session: URLSession, url: URL, dest: URL, start: Int64, end: Int64, headers: [String: String], tracker: ProgressTracker) async throws {
         var req = URLRequest(url: url)
         req.setValue("bytes=\(start)-\(end)", forHTTPHeaderField: "Range")
         headers.forEach { req.setValue($1, forHTTPHeaderField: $0) }
 
-        let (asyncBytes, _) = try await URLSession.shared.bytes(for: req)
-        let fh = try FileHandle(forWritingTo: dest)
-        defer { try? fh.close() }
-        try fh.seek(toOffset: UInt64(start))
-
-        var buffer = Data()
-        buffer.reserveCapacity(256 * 1024)
-        for try await byte in asyncBytes {
-            try Task.checkCancellation()
-            buffer.append(byte)
-            if buffer.count >= 256 * 1024 {
-                fh.write(buffer)
-                await tracker.add(Int64(buffer.count))
-                buffer.removeAll(keepingCapacity: true)
-            }
-        }
-        if !buffer.isEmpty {
-            fh.write(buffer)
-            await tracker.add(Int64(buffer.count))
-        }
+        let writer = try RangeChunkWriter(dest: dest, startOffset: start, tracker: tracker)
+        try await writer.run(session: session, request: req)
     }
 
     private func singleStreamDownload(id: String, url: URL, dest: URL, totalBytes: Int64, headers: [String: String]) async throws {
@@ -287,6 +276,53 @@ final class FastDownloadManager: ObservableObject {
             }
             return copy
         }
+    }
+}
+
+private final class RangeChunkWriter: NSObject, URLSessionDataDelegate {
+    private let fileHandle: FileHandle
+    private let tracker: ProgressTracker
+    private var continuation: CheckedContinuation<Void, Error>?
+    private var task: URLSessionDataTask?
+
+    init(dest: URL, startOffset: Int64, tracker: ProgressTracker) throws {
+        self.fileHandle = try FileHandle(forWritingTo: dest)
+        try self.fileHandle.seek(toOffset: UInt64(startOffset))
+        self.tracker = tracker
+        super.init()
+    }
+
+    func run(session: URLSession, request: URLRequest) async throws {
+        let localConfig = session.configuration
+        let delegateSession = URLSession(configuration: localConfig, delegate: self, delegateQueue: nil)
+        defer { delegateSession.finishTasksAndInvalidate() }
+
+        try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { (cont: CheckedContinuation<Void, Error>) in
+                self.continuation = cont
+                let t = delegateSession.dataTask(with: request)
+                self.task = t
+                t.resume()
+            }
+        } onCancel: {
+            self.task?.cancel()
+        }
+    }
+
+    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
+        fileHandle.write(data)
+        let count = Int64(data.count)
+        Task { await tracker.add(count) }
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+        try? fileHandle.close()
+        if let error {
+            continuation?.resume(throwing: error)
+        } else {
+            continuation?.resume()
+        }
+        continuation = nil
     }
 }
 

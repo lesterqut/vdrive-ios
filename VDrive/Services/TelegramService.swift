@@ -348,17 +348,23 @@ final class TelegramService: ObservableObject {
 
     private func copyCompletedFileToLibrary(file: File, name: String) {
         guard !file.local.path.isEmpty else { return }
-        let src = URL(fileURLWithPath: file.local.path)
+        let srcPath = file.local.path
+        let fileId = file.id
         let destDir = FastDownloadManager.filesDirectory
-        let safeName = name.isEmpty ? src.lastPathComponent : name
-        var dest = destDir.appendingPathComponent(safeName)
-        if FileManager.default.fileExists(atPath: dest.path) {
-            let stem = (safeName as NSString).deletingPathExtension
-            let ext = (safeName as NSString).pathExtension
-            dest = destDir.appendingPathComponent("\(stem)_\(file.id).\(ext)")
+        Task.detached(priority: .utility) {
+            let src = URL(fileURLWithPath: srcPath)
+            let safeName = name.isEmpty ? src.lastPathComponent : name
+            var dest = destDir.appendingPathComponent(safeName)
+            if FileManager.default.fileExists(atPath: dest.path) {
+                let stem = (safeName as NSString).deletingPathExtension
+                let ext = (safeName as NSString).pathExtension
+                dest = destDir.appendingPathComponent("\(stem)_\(fileId).\(ext)")
+            }
+            try? FileManager.default.copyItem(at: src, to: dest)
+            await MainActor.run {
+                NotificationCenter.default.post(name: .vdriveFilesDidChange, object: nil)
+            }
         }
-        try? FileManager.default.copyItem(at: src, to: dest)
-        NotificationCenter.default.post(name: .vdriveFilesDidChange, object: nil)
     }
 
     private func extractFileItem(from msg: Message) -> TgFileItem? {
