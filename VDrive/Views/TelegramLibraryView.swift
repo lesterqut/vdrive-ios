@@ -1,0 +1,350 @@
+import SwiftUI
+
+struct TelegramLibraryView: View {
+    @ObservedObject var tg: TelegramService
+    let onPlay: (PlayerLaunchItem) -> Void
+
+    @State private var phoneInput = ""
+    @State private var codeInput = ""
+    @State private var passwordInput = ""
+    @State private var authError: String?
+    @State private var botUsername = ""
+    @State private var selectedChat: TgChatItem?
+    @State private var searchQuery = ""
+
+    var body: some View {
+        NavigationView {
+            ZStack {
+                VDriveTheme.bg.ignoresSafeArea()
+                Group {
+                    switch tg.authStep {
+                    case .ready:
+                        if let chat = selectedChat {
+                            chatFilesView(chat: chat)
+                        } else {
+                            chatsListView
+                        }
+                    default:
+                        authView
+                    }
+                }
+            }
+            .navigationBarHidden(true)
+        }
+        .navigationViewStyle(.stack)
+        .onAppear {
+            tg.startIfNeeded()
+        }
+    }
+
+    private var authView: some View {
+        ScrollView {
+            VStack(spacing: 16) {
+                Text("Telegram Library")
+                    .font(.title.bold())
+                    .foregroundColor(VDriveTheme.textPrimary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+
+                GlassCard {
+                    VStack(alignment: .leading, spacing: 12) {
+                        Text(tg.statusMessage)
+                            .font(.subheadline)
+                            .foregroundColor(VDriveTheme.textDim)
+
+                        switch tg.authStep {
+                        case .loading:
+                            ProgressView().tint(VDriveTheme.accent)
+                        case .waitPhoneNumber:
+                            TextField("+1 555 123 4567", text: $phoneInput)
+                                .keyboardType(.phonePad)
+                                .textFieldStyle(.roundedBorder)
+                            Button("Send Code") {
+                                Task {
+                                    do {
+                                        authError = nil
+                                        try await tg.sendPhoneNumber(phoneInput)
+                                    } catch {
+                                        authError = error.localizedDescription
+                                    }
+                                }
+                            }
+                            .buttonStyle(.borderedProminent)
+                            .tint(VDriveTheme.accent)
+
+                        case .waitCode:
+                            TextField("5-digit code", text: $codeInput)
+                                .keyboardType(.numberPad)
+                                .textFieldStyle(.roundedBorder)
+                            HStack {
+                                Button("Verify") {
+                                    Task {
+                                        do {
+                                            authError = nil
+                                            try await tg.sendCode(codeInput)
+                                        } catch {
+                                            authError = error.localizedDescription
+                                        }
+                                    }
+                                }
+                                .buttonStyle(.borderedProminent)
+                                .tint(VDriveTheme.accent)
+
+                                Button("Resend") {
+                                    Task { try? await tg.resendCode() }
+                                }
+                                .foregroundColor(VDriveTheme.textDim)
+                            }
+
+                        case .waitPassword(let hint):
+                            if !hint.isEmpty {
+                                Text("Hint: \(hint)")
+                                    .font(.caption)
+                                    .foregroundColor(VDriveTheme.textDim)
+                            }
+                            SecureField("2FA Password", text: $passwordInput)
+                                .textFieldStyle(.roundedBorder)
+                            Button("Unlock") {
+                                Task {
+                                    do {
+                                        authError = nil
+                                        try await tg.sendPassword(passwordInput)
+                                    } catch {
+                                        authError = error.localizedDescription
+                                    }
+                                }
+                            }
+                            .buttonStyle(.borderedProminent)
+                            .tint(VDriveTheme.accent)
+
+                        case .error(let msg):
+                            Text(msg).foregroundColor(VDriveTheme.danger)
+                        default:
+                            EmptyView()
+                        }
+
+                        if let authError {
+                            Text(authError)
+                                .font(.caption)
+                                .foregroundColor(VDriveTheme.danger)
+                        }
+                    }
+                }
+            }
+            .padding()
+        }
+    }
+
+    private var chatsListView: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack {
+                    VStack(alignment: .leading) {
+                        Text("Telegram")
+                            .font(.largeTitle.bold())
+                            .foregroundColor(VDriveTheme.textPrimary)
+                        if !tg.meUsername.isEmpty {
+                            Text(tg.meUsername)
+                                .font(.caption)
+                                .foregroundColor(VDriveTheme.accent)
+                        }
+                    }
+                    Spacer()
+                    Button {
+                        Task { await tg.loadChats() }
+                    } label: {
+                        Image(systemName: "arrow.clockwise")
+                            .foregroundColor(VDriveTheme.accent)
+                    }
+                    Button("Log Out") {
+                        Task { await tg.logOut() }
+                    }
+                    .font(.caption)
+                    .foregroundColor(VDriveTheme.danger)
+                }
+
+                // Quick open bot by username
+                GlassCard(padding: 10) {
+                    HStack {
+                        TextField("Open bot (@username)", text: $botUsername)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                            .foregroundColor(VDriveTheme.textPrimary)
+                        Button("Open") {
+                            Task {
+                                if let chat = await tg.openBotChat(username: botUsername) {
+                                    selectedChat = chat
+                                    await tg.loadMediaMessages(chatId: chat.id)
+                                }
+                            }
+                        }
+                        .font(.caption.bold())
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 6)
+                        .background(Capsule().fill(VDriveTheme.accent))
+                        .foregroundColor(.black)
+                    }
+                }
+
+                if tg.isLoadingChats {
+                    ProgressView().tint(VDriveTheme.accent)
+                        .frame(maxWidth: .infinity)
+                }
+
+                ForEach(tg.chats) { chat in
+                    Button {
+                        selectedChat = chat
+                        searchQuery = ""
+                        Task { await tg.loadMediaMessages(chatId: chat.id) }
+                    } label: {
+                        GlassCard {
+                            HStack(spacing: 12) {
+                                Image(systemName: chat.isBot ? "cpu" : (chat.isChannel ? "megaphone.fill" : "person.crop.circle.fill"))
+                                    .font(.title2)
+                                    .foregroundColor(chat.isBot ? VDriveTheme.accentWarm : VDriveTheme.accent)
+                                    .frame(width: 34)
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text(chat.title)
+                                        .font(.headline)
+                                        .foregroundColor(VDriveTheme.textPrimary)
+                                        .lineLimit(1)
+                                    Text(chat.lastMessagePreview)
+                                        .font(.caption)
+                                        .foregroundColor(VDriveTheme.textDim)
+                                        .lineLimit(1)
+                                }
+                                Spacer()
+                                Image(systemName: "chevron.right")
+                                    .font(.caption)
+                                    .foregroundColor(VDriveTheme.textDim)
+                            }
+                        }
+                    }
+                }
+            }
+            .padding()
+            .padding(.bottom, 84)
+        }
+    }
+
+    private func chatFilesView(chat: TgChatItem) -> some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack {
+                    Button {
+                        selectedChat = nil
+                    } label: {
+                        Label("Chats", systemImage: "chevron.left")
+                            .foregroundColor(VDriveTheme.accent)
+                    }
+                    Spacer()
+                    Text(chat.title)
+                        .font(.headline)
+                        .foregroundColor(VDriveTheme.textPrimary)
+                        .lineLimit(1)
+                    Spacer()
+                }
+
+                GlassCard(padding: 10) {
+                    HStack {
+                        Image(systemName: "magnifyingglass")
+                            .foregroundColor(VDriveTheme.textDim)
+                        TextField("Search movies or files...", text: $searchQuery)
+                            .foregroundColor(VDriveTheme.textPrimary)
+                            .onSubmit {
+                                Task { await tg.loadMediaMessages(chatId: chat.id, query: searchQuery) }
+                            }
+                        Button("Search") {
+                            Task { await tg.loadMediaMessages(chatId: chat.id, query: searchQuery) }
+                        }
+                        .font(.caption.bold())
+                        .foregroundColor(VDriveTheme.accent)
+                    }
+                }
+
+                if tg.isLoadingFiles {
+                    ProgressView().tint(VDriveTheme.accent)
+                        .frame(maxWidth: .infinity)
+                }
+
+                ForEach(tg.currentFiles) { item in
+                    GlassCard {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text(item.fileName)
+                                .font(.headline)
+                                .foregroundColor(VDriveTheme.textPrimary)
+                                .lineLimit(2)
+
+                            HStack {
+                                Text(Formatters.bytes(item.totalBytes))
+                                    .font(.caption.monospacedDigit())
+                                    .foregroundColor(VDriveTheme.textDim)
+                                if item.durationSec > 0 {
+                                    Text("• \(Formatters.duration(item.durationSec))")
+                                        .font(.caption.monospacedDigit())
+                                        .foregroundColor(VDriveTheme.textDim)
+                                }
+                                Spacer()
+                                if item.isDownloading {
+                                    Text(Formatters.speed(tg.fileSpeeds[item.fileId] ?? 0))
+                                        .font(.caption.monospacedDigit().bold())
+                                        .foregroundColor(VDriveTheme.success)
+                                }
+                            }
+
+                            if item.isDownloading || (item.downloadedBytes > 0 && !item.isCompleted) {
+                                ProgressView(value: item.progress)
+                                    .tint(VDriveTheme.accent)
+                            }
+
+                            HStack(spacing: 10) {
+                                Button {
+                                    if item.isCompleted, let path = item.localPath {
+                                        let url = URL(fileURLWithPath: path)
+                                        onPlay(PlayerLaunchItem(title: item.fileName, url: url, resumeKey: "tg_\(item.fileId)"))
+                                    } else {
+                                        tg.startFastDownload(item: item)
+                                        if let url = LocalStreamServer.shared.streamURL(forTgFileId: item.fileId, fileName: item.fileName) {
+                                            onPlay(PlayerLaunchItem(title: item.fileName, url: url, resumeKey: "tg_\(item.fileId)"))
+                                        }
+                                    }
+                                } label: {
+                                    Label(item.isCompleted ? "Play" : "Stream", systemImage: "play.fill")
+                                        .font(.caption.bold())
+                                        .padding(.horizontal, 12)
+                                        .padding(.vertical, 6)
+                                        .background(Capsule().fill(VDriveTheme.accent))
+                                        .foregroundColor(.black)
+                                }
+
+                                if item.isDownloading {
+                                    Button("Cancel") {
+                                        tg.cancelDownload(fileId: item.fileId)
+                                    }
+                                    .font(.caption.bold())
+                                    .foregroundColor(VDriveTheme.danger)
+                                } else if !item.isCompleted {
+                                    Button {
+                                        tg.startFastDownload(item: item)
+                                    } label: {
+                                        Label("Fast Download", systemImage: "arrow.down.circle.fill")
+                                            .font(.caption.bold())
+                                            .padding(.horizontal, 12)
+                                            .padding(.vertical, 6)
+                                            .background(Capsule().fill(Color.white.opacity(0.14)))
+                                            .foregroundColor(VDriveTheme.textPrimary)
+                                    }
+                                } else {
+                                    Label("Saved", systemImage: "checkmark.circle.fill")
+                                        .font(.caption.bold())
+                                        .foregroundColor(VDriveTheme.success)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            .padding()
+            .padding(.bottom, 84)
+        }
+    }
+}

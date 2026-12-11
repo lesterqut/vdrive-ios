@@ -1,0 +1,433 @@
+import Foundation
+import TDLibKit
+
+enum TgAuthStep: Equatable {
+    case loading
+    case waitPhoneNumber
+    case waitCode
+    case waitPassword(hint: String)
+    case ready
+    case closed
+    case error(String)
+}
+
+@MainActor
+final class TelegramService: ObservableObject {
+    static let shared = TelegramService()
+
+    // Same Telegram API credentials used in vdrive
+    private let apiId = 37803360
+    private let apiHash = "3716813e46b2191b1d779c13a66dd9b6"
+
+    @Published var authStep: TgAuthStep = .loading
+    @Published var statusMessage: String = "Connecting to Telegram..."
+    @Published var chats: [TgChatItem] = []
+    @Published var currentFiles: [TgFileItem] = []
+    @Published var activeDownloads: [Int: TgFileItem] = [:]
+    @Published var fileSpeeds: [Int: Double] = [:]
+    @Published var isLoadingChats = false
+    @Published var isLoadingFiles = false
+    @Published var meUsername: String = ""
+
+    private var manager: TDLibClientManager?
+    private var client: TDLibClient?
+    private var lastBytesSample: [Int: (bytes: Int64, time: Date)] = [:]
+    private var selectedChatId: Int64?
+
+    private init() {}
+
+    func startIfNeeded() {
+        guard client == nil else { return }
+        let mgr = TDLibClientManager()
+        self.manager = mgr
+        self.client = mgr.createClient { [weak self] data, _ in
+            guard let self else { return }
+            Task { @MainActor in
+                self.handleUpdateData(data)
+            }
+        }
+        Task {
+            try? await client?.setLogVerbosityLevel(newVerbosityLevel: 1)
+            _ = try? await client?.getAuthorizationState()
+        }
+    }
+
+    private func handleUpdateData(_ data: Data) {
+        guard let update = try? JSONDecoder().decode(Update.self, from: data) else { return }
+        switch update {
+        case .updateAuthorizationState(let stateUpdate):
+            handleAuthState(stateUpdate.authorizationState)
+        case .updateFile(let fileUpdate):
+            handleFileUpdate(fileUpdate.file)
+        default:
+            break
+        }
+    }
+
+    private func handleAuthState(_ state: AuthorizationState) {
+        switch state {
+        case .authorizationStateWaitTdlibParameters:
+            authStep = .loading
+            statusMessage = "Initializing TDLib..."
+            sendTdlibParameters()
+        case .authorizationStateWaitPhoneNumber:
+            authStep = .waitPhoneNumber
+            statusMessage = "Enter your Telegram phone number"
+        case .authorizationStateWaitCode:
+            authStep = .waitCode
+            statusMessage = "Enter the verification code sent to Telegram"
+        case .authorizationStateWaitPassword(let info):
+            authStep = .waitPassword(hint: info.passwordHint)
+            statusMessage = "Enter your 2FA password"
+        case .authorizationStateReady:
+            authStep = .ready
+            statusMessage = "Connected to Telegram"
+            Task {
+                await fetchMe()
+                await loadChats()
+            }
+        case .authorizationStateClosed:
+            authStep = .closed
+            client = nil
+            manager = nil
+        default:
+            break
+        }
+    }
+
+    private func sendTdlibParameters() {
+        guard let client else { return }
+        let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first!
+        let dbDir = docs.appendingPathComponent("tdlib_db", isDirectory: true)
+        let filesDir = docs.appendingPathComponent("tdlib_files", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dbDir, withIntermediateDirectories: true)
+        try? FileManager.default.createDirectory(at: filesDir, withIntermediateDirectories: true)
+
+        Task {
+            do {
+                try await client.setTdlibParameters(
+                    apiHash: apiHash,
+                    apiId: apiId,
+                    applicationVersion: "1.9.0",
+                    databaseDirectory: dbDir.path,
+                    databaseEncryptionKey: Data(),
+                    deviceModel: "iPhone",
+                    filesDirectory: filesDir.path,
+                    systemLanguageCode: Locale.current.languageCode ?? "en",
+                    systemVersion: ProcessInfo.processInfo.operatingSystemVersionString,
+                    useChatInfoDatabase: true,
+                    useFileDatabase: true,
+                    useMessageDatabase: true,
+                    useSecretChats: false,
+                    useTestDc: false
+                )
+            } catch {
+                authStep = .error(error.localizedDescription)
+            }
+        }
+    }
+
+    func sendPhoneNumber(_ phone: String) async throws {
+        guard let client else { return }
+        try await client.setAuthenticationPhoneNumber(
+            phoneNumber: phone.trimmingCharacters(in: .whitespacesAndNewlines),
+            settings: nil
+        )
+    }
+
+    func sendCode(_ code: String) async throws {
+        guard let client else { return }
+        try await client.checkAuthenticationCode(code: code.trimmingCharacters(in: .whitespacesAndNewlines))
+    }
+
+    func sendPassword(_ password: String) async throws {
+        guard let client else { return }
+        try await client.checkAuthenticationPassword(password: password)
+    }
+
+    func resendCode() async throws {
+        guard let client else { return }
+        try await client.resendAuthenticationCode()
+    }
+
+    func logOut() async {
+        guard let client else { return }
+        _ = try? await client.logOut()
+        chats = []
+        currentFiles = []
+        activeDownloads = [:]
+    }
+
+    private func fetchMe() async {
+        guard let client else { return }
+        if let me = try? await client.getMe() {
+            let name = [me.firstName, me.lastName].filter { !$0.isEmpty }.joined(separator: " ")
+            if let uname = me.usernames?.activeUsernames.first, !uname.isEmpty {
+                meUsername = "@\(uname)"
+            } else {
+                meUsername = name
+            }
+        }
+    }
+
+    func loadChats(limit: Int = 50) async {
+        guard let client else { return }
+        isLoadingChats = true
+        defer { isLoadingChats = false }
+        _ = try? await client.loadChats(chatList: .chatListMain, limit: limit)
+        guard let result = try? await client.getChats(chatList: .chatListMain, limit: limit) else { return }
+        var loaded: [TgChatItem] = []
+        for chatId in result.chatIds {
+            if let chat = try? await client.getChat(chatId: chatId) {
+                var isBot = false
+                var isChannel = false
+                switch chat.type {
+                case .chatTypePrivate(let p):
+                    if let user = try? await client.getUser(userId: p.userId),
+                       case .userTypeBot = user.type {
+                        isBot = true
+                    }
+                case .chatTypeSupergroup(let sg):
+                    isChannel = sg.isChannel
+                default:
+                    break
+                }
+                let preview = extractMessagePreview(chat.lastMessage)
+                loaded.append(
+                    TgChatItem(
+                        id: chat.id,
+                        title: chat.title,
+                        isBot: isBot,
+                        isChannel: isChannel,
+                        unreadCount: chat.unreadCount,
+                        lastMessagePreview: preview
+                    )
+                )
+            }
+        }
+        chats = loaded
+    }
+
+    func openBotChat(username: String) async -> TgChatItem? {
+        guard let client else { return nil }
+        let clean = username.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: "@", with: "")
+        guard !clean.isEmpty, let chat = try? await client.searchPublicChat(username: clean) else { return nil }
+        let item = TgChatItem(id: chat.id, title: chat.title, isBot: true, isChannel: false, unreadCount: 0, lastMessagePreview: "")
+        if !chats.contains(where: { $0.id == item.id }) {
+            chats.insert(item, at: 0)
+        }
+        return item
+    }
+
+    func loadMediaMessages(chatId: Int64, query: String = "", limit: Int = 60) async {
+        guard let client else { return }
+        selectedChatId = chatId
+        isLoadingFiles = true
+        defer { isLoadingFiles = false }
+
+        do {
+            let messages: [Message]
+            if query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                let hist = try await client.getChatHistory(chatId: chatId, fromMessageId: 0, limit: limit, offset: 0, onlyLocal: false)
+                messages = hist.messages ?? []
+            } else {
+                let found = try await client.searchChatMessages(
+                    chatId: chatId,
+                    filter: nil,
+                    fromMessageId: 0,
+                    limit: limit,
+                    offset: 0,
+                    query: query,
+                    savedMessagesTopicId: 0,
+                    senderId: nil
+                )
+                messages = found.messages
+            }
+
+            var items: [TgFileItem] = []
+            for msg in messages {
+                if let fileItem = extractFileItem(from: msg) {
+                    items.append(fileItem)
+                }
+            }
+            currentFiles = items
+        } catch {
+            currentFiles = []
+        }
+    }
+
+    func startFastDownload(item: TgFileItem) {
+        guard let client else { return }
+        Task {
+            do {
+                let file = try await client.downloadFile(
+                    fileId: item.fileId,
+                    limit: 0,
+                    offset: 0,
+                    priority: 32,
+                    synchronous: false
+                )
+                handleFileUpdate(file)
+            } catch {
+                statusMessage = "Download failed: \(error.localizedDescription)"
+            }
+        }
+    }
+
+    func cancelDownload(fileId: Int) {
+        guard let client else { return }
+        Task {
+            try? await client.cancelDownloadFile(fileId: fileId, onlyIfPending: false)
+            activeDownloads.removeValue(forKey: fileId)
+            fileSpeeds.removeValue(forKey: fileId)
+        }
+    }
+
+    func seekStreamOffset(fileId: Int, offset: Int64, chunkLimit: Int64 = 4 * 1024 * 1024) async {
+        guard let client else { return }
+        _ = try? await client.downloadFile(
+            fileId: fileId,
+            limit: chunkLimit,
+            offset: offset,
+            priority: 32,
+            synchronous: false
+        )
+    }
+
+    func getFileInfo(fileId: Int) async -> File? {
+        guard let client else { return nil }
+        return try? await client.getFile(fileId: fileId)
+    }
+
+    func downloadedPrefixSize(fileId: Int, offset: Int64) async -> Int64 {
+        guard let client else { return 0 }
+        let count = try? await client.getFileDownloadedPrefixSize(fileId: fileId, offset: offset)
+        return count?.count ?? 0
+    }
+
+    private func handleFileUpdate(_ file: File) {
+        let now = Date()
+        let downloaded = file.local.downloadedSize
+        if let prev = lastBytesSample[file.id] {
+            let dt = now.timeIntervalSince(prev.time)
+            if dt >= 0.4 {
+                let delta = max(0, downloaded - prev.bytes)
+                fileSpeeds[file.id] = Double(delta) / dt
+                lastBytesSample[file.id] = (downloaded, now)
+            }
+        } else {
+            lastBytesSample[file.id] = (downloaded, now)
+        }
+
+        if let idx = currentFiles.firstIndex(where: { $0.fileId == file.id }) {
+            currentFiles[idx].downloadedBytes = downloaded
+            currentFiles[idx].localPath = file.local.path.isEmpty ? nil : file.local.path
+            currentFiles[idx].isDownloading = file.local.isDownloadingActive
+            currentFiles[idx].isCompleted = file.local.isDownloadingCompleted
+            if file.local.isDownloadingActive {
+                activeDownloads[file.id] = currentFiles[idx]
+            } else if file.local.isDownloadingCompleted {
+                activeDownloads.removeValue(forKey: file.id)
+                fileSpeeds.removeValue(forKey: file.id)
+                copyCompletedFileToLibrary(file: file, name: currentFiles[idx].fileName)
+            }
+        } else if var active = activeDownloads[file.id] {
+            active.downloadedBytes = downloaded
+            active.localPath = file.local.path.isEmpty ? nil : file.local.path
+            active.isDownloading = file.local.isDownloadingActive
+            active.isCompleted = file.local.isDownloadingCompleted
+            if file.local.isDownloadingCompleted {
+                activeDownloads.removeValue(forKey: file.id)
+                fileSpeeds.removeValue(forKey: file.id)
+                copyCompletedFileToLibrary(file: file, name: active.fileName)
+            } else {
+                activeDownloads[file.id] = active
+            }
+        }
+    }
+
+    private func copyCompletedFileToLibrary(file: File, name: String) {
+        guard !file.local.path.isEmpty else { return }
+        let src = URL(fileURLWithPath: file.local.path)
+        let destDir = FastDownloadManager.filesDirectory
+        let safeName = name.isEmpty ? src.lastPathComponent : name
+        var dest = destDir.appendingPathComponent(safeName)
+        if FileManager.default.fileExists(atPath: dest.path) {
+            let stem = (safeName as NSString).deletingPathExtension
+            let ext = (safeName as NSString).pathExtension
+            dest = destDir.appendingPathComponent("\(stem)_\(file.id).\(ext)")
+        }
+        try? FileManager.default.copyItem(at: src, to: dest)
+        NotificationCenter.default.post(name: .vdriveFilesDidChange, object: nil)
+    }
+
+    private func extractFileItem(from msg: Message) -> TgFileItem? {
+        switch msg.content {
+        case .messageVideo(let v):
+            let name = v.video.fileName.isEmpty ? "video_\(msg.id).mp4" : v.video.fileName
+            return TgFileItem(
+                id: "\(msg.chatId)_\(msg.id)",
+                chatId: msg.chatId,
+                messageId: msg.id,
+                fileId: v.video.video.id,
+                fileName: name,
+                mimeType: v.video.mimeType,
+                totalBytes: v.video.video.expectedSize,
+                downloadedBytes: v.video.video.local.downloadedSize,
+                localPath: v.video.video.local.path.isEmpty ? nil : v.video.video.local.path,
+                isDownloading: v.video.video.local.isDownloadingActive,
+                isCompleted: v.video.video.local.isDownloadingCompleted,
+                durationSec: v.video.duration,
+                caption: v.caption.text
+            )
+        case .messageDocument(let d):
+            let name = d.document.fileName.isEmpty ? "file_\(msg.id)" : d.document.fileName
+            return TgFileItem(
+                id: "\(msg.chatId)_\(msg.id)",
+                chatId: msg.chatId,
+                messageId: msg.id,
+                fileId: d.document.document.id,
+                fileName: name,
+                mimeType: d.document.mimeType,
+                totalBytes: d.document.document.expectedSize,
+                downloadedBytes: d.document.document.local.downloadedSize,
+                localPath: d.document.document.local.path.isEmpty ? nil : d.document.document.local.path,
+                isDownloading: d.document.document.local.isDownloadingActive,
+                isCompleted: d.document.document.local.isDownloadingCompleted,
+                durationSec: 0,
+                caption: d.caption.text
+            )
+        case .messageAudio(let a):
+            let name = a.audio.fileName.isEmpty ? "audio_\(msg.id).mp3" : a.audio.fileName
+            return TgFileItem(
+                id: "\(msg.chatId)_\(msg.id)",
+                chatId: msg.chatId,
+                messageId: msg.id,
+                fileId: a.audio.audio.id,
+                fileName: name,
+                mimeType: a.audio.mimeType,
+                totalBytes: a.audio.audio.expectedSize,
+                downloadedBytes: a.audio.audio.local.downloadedSize,
+                localPath: a.audio.audio.local.path.isEmpty ? nil : a.audio.audio.local.path,
+                isDownloading: a.audio.audio.local.isDownloadingActive,
+                isCompleted: a.audio.audio.local.isDownloadingCompleted,
+                durationSec: a.audio.duration,
+                caption: a.caption.text
+            )
+        default:
+            return nil
+        }
+    }
+
+    private func extractMessagePreview(_ msg: Message?) -> String {
+        guard let msg else { return "" }
+        switch msg.content {
+        case .messageText(let t): return t.text.text
+        case .messageVideo(let v): return v.video.fileName.isEmpty ? "Video" : v.video.fileName
+        case .messageDocument(let d): return d.document.fileName.isEmpty ? "Document" : d.document.fileName
+        case .messageAudio(let a): return a.audio.fileName.isEmpty ? "Audio" : a.audio.fileName
+        case .messagePhoto: return "Photo"
+        default: return "Message"
+        }
+    }
+}

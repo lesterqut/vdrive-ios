@@ -1,0 +1,37 @@
+name: VDrive
+options:
+  bundleIdPrefix: co.adopix
+  deploymentTarget:
+    iOS: "15.0"
+  xcodeVersion: "15.4"
+  createIntermediateGroups: true
+
+packages:
+  TDLibKit:
+    url: https://github.com/Swiftgram/TDLibKit
+    from: 1.5.0
+
+targets:
+  VDrive:
+    type: application
+    platform: iOS
+    deploymentTarget: "15.0"
+    sources:
+      - path: VDrive
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: co.adopix.vdrive
+        PRODUCT_NAME: VDrive
+        MARKETING_VERSION: "1.9.0"
+        CURRENT_PROJECT_VERSION: 97
+        SWIFT_VERSION: "5.9"
+        ARCHS: arm64
+        TARGETED_DEVICE_FAMILY: "1,2"
+        IPHONEOS_DEPLOYMENT_TARGET: "15.0"
+        INFOPLIST_FILE: VDrive/Info.plist
+        ENABLE_BITCODE: NO
+        CODE_SIGNING_ALLOWED: NO
+        CODE_SIGNING_REQUIRED: NO
+        CODE_SIGN_IDENTITY: ""
+    dependencies:
+      - package: TDLibKit
