@@ -17,12 +17,12 @@ struct ContentView: View {
                     LiveView(tg: tg, dl: dl) { playerItem = $0 }
                 case .library:
                     TelegramLibraryView(tg: tg) { playerItem = $0 }
+                case .web:
+                    WebDownloaderView(dl: dl)
                 case .files:
                     FilesView(dl: dl) { playerItem = $0 }
                 case .drive:
                     BotDriveView(api: api, dl: dl) { playerItem = $0 }
-                case .tools:
-                    ToolsView(dl: dl)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)

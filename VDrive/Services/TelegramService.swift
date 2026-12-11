@@ -336,28 +336,6 @@ final class TelegramService: ObservableObject {
         }
     }
 
-    func seekStreamOffset(fileId: Int, offset: Int64, chunkLimit: Int64 = 4 * 1024 * 1024) async {
-        guard let client else { return }
-        _ = try? await client.downloadFile(
-            fileId: fileId,
-            limit: chunkLimit,
-            offset: offset,
-            priority: 32,
-            synchronous: false
-        )
-    }
-
-    func getFileInfo(fileId: Int) async -> File? {
-        guard let client else { return nil }
-        return try? await client.getFile(fileId: fileId)
-    }
-
-    func downloadedPrefixSize(fileId: Int, offset: Int64) async -> Int64 {
-        guard let client else { return 0 }
-        let res = try? await client.getFileDownloadedPrefixSize(fileId: fileId, offset: offset)
-        return res?.size ?? 0
-    }
-
     private func handleFileUpdate(_ file: File) {
         let now = Foundation.Date()
         let downloaded = file.local.downloadedSize
@@ -373,7 +351,9 @@ final class TelegramService: ObservableObject {
             let dt = now.timeIntervalSince(prev.time)
             if dt >= 0.4 {
                 let delta = max(0, downloaded - prev.bytes)
-                fileSpeeds[file.id] = Double(delta) / dt
+                let instant = Double(delta) / dt
+                let prevSpeed = fileSpeeds[file.id] ?? instant
+                fileSpeeds[file.id] = prevSpeed * 0.6 + instant * 0.4
                 lastBytesSample[file.id] = (downloaded, now)
             }
         } else {

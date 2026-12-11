@@ -62,6 +62,7 @@ final class FastDownloadManager: ObservableObject {
             fileName: fileName,
             source: .directHTTP,
             remoteURL: urlString,
+            headers: headers.isEmpty ? nil : headers,
             tgFileId: nil,
             totalBytes: 0,
             downloadedBytes: 0,
@@ -81,6 +82,7 @@ final class FastDownloadManager: ObservableObject {
               let urlStr = downloads[idx].remoteURL,
               let url = URL(string: urlStr) else { return }
 
+        let mergedHeaders = headers.isEmpty ? (downloads[idx].headers ?? [:]) : headers
         downloads[idx].status = .downloading
         downloads[idx].errorMessage = nil
         saveMetadata()
@@ -90,7 +92,11 @@ final class FastDownloadManager: ObservableObject {
         activeTasks[id] = Task.detached(priority: .userInitiated) { [weak self] in
             guard let self else { return }
             do {
-                try await self.performMultiConnectionDownload(id: id, url: url, fileName: fileName, headers: headers)
+                if url.pathExtension.lowercased() == "m3u8" || urlStr.lowercased().contains(".m3u8") {
+                    try await self.performHLSDownload(id: id, url: url, fileName: fileName, headers: mergedHeaders)
+                } else {
+                    try await self.performMultiConnectionDownload(id: id, url: url, fileName: fileName, headers: mergedHeaders)
+                }
             } catch is CancellationError {
                 await MainActor.run {
                     if let i = self.downloads.firstIndex(where: { $0.id == id }) {
@@ -140,6 +146,149 @@ final class FastDownloadManager: ObservableObject {
         let dest = file.url.deletingLastPathComponent().appendingPathComponent(trimmed)
         try? FileManager.default.moveItem(at: file.url, to: dest)
         refreshLocalFiles()
+    }
+
+    private func performHLSDownload(id: String, url: URL, fileName: String, headers: [String: String]) async throws {
+        var req = URLRequest(url: url)
+        headers.forEach { req.setValue($1, forHTTPHeaderField: $0) }
+        let (playlistData, _) = try await URLSession.shared.data(for: req)
+        guard var playlistText = String(data: playlistData, encoding: .utf8) else {
+            throw NSError(domain: "VDriveHLS", code: 1, userInfo: [NSLocalizedDescriptionKey: "Invalid M3U8 playlist"])
+        }
+
+        var mediaPlaylistURL = url
+        if playlistText.contains("#EXT-X-STREAM-INF") {
+            let bestVariant = Self.pickBestHLSVariant(from: playlistText, baseURL: url)
+            if let bestVariant {
+                mediaPlaylistURL = bestVariant
+                var vReq = URLRequest(url: bestVariant)
+                headers.forEach { vReq.setValue($1, forHTTPHeaderField: $0) }
+                let (vData, _) = try await URLSession.shared.data(for: vReq)
+                if let vText = String(data: vData, encoding: .utf8) {
+                    playlistText = vText
+                }
+            }
+        }
+
+        let segmentURLs = Self.extractHLSSegments(from: playlistText, baseURL: mediaPlaylistURL)
+        guard !segmentURLs.isEmpty else {
+            throw NSError(domain: "VDriveHLS", code: 2, userInfo: [NSLocalizedDescriptionKey: "No video segments found in M3U8"])
+        }
+
+        let totalSegs = Int64(segmentURLs.count)
+        let baseName = (fileName as NSString).deletingPathExtension
+        let outName = (baseName.isEmpty ? "web_video" : baseName) + ".ts"
+        let dest = uniqueDestination(for: outName)
+
+        let tracker = ProgressTracker(total: totalSegs)
+        let config = URLSessionConfiguration.ephemeral
+        config.httpMaximumConnectionsPerHost = 20
+        config.networkServiceType = .responsiveData
+        let hlsSession = URLSession(configuration: config)
+        defer { hlsSession.finishTasksAndInvalidate() }
+
+        let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent("hls_\(id)", isDirectory: true)
+        try? FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let ticker = Task {
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 350_000_000)
+                let snap = tracker.snapshot()
+                await MainActor.run {
+                    if let i = self.downloads.firstIndex(where: { $0.id == id }) {
+                        self.downloads[i].totalBytes = snap.bytes
+                        self.downloads[i].downloadedBytes = snap.bytes
+                        self.downloads[i].speedBytesPerSec = snap.speed
+                    }
+                }
+            }
+        }
+        defer { ticker.cancel() }
+
+        let maxWorkers = 16
+        try await withThrowingTaskGroup(of: Void.self) { group in
+            var nextIdx = 0
+            func enqueueNext() {
+                guard nextIdx < segmentURLs.count else { return }
+                let segIdx = nextIdx
+                let segURL = segmentURLs[segIdx]
+                nextIdx += 1
+                group.addTask {
+                    var sReq = URLRequest(url: segURL)
+                    headers.forEach { sReq.setValue($1, forHTTPHeaderField: $0) }
+                    let (data, _) = try await hlsSession.data(for: sReq)
+                    let segFile = tempDir.appendingPathComponent(String(format: "%06d.seg", segIdx))
+                    try data.write(to: segFile)
+                    tracker.add(Int64(data.count))
+                }
+            }
+            for _ in 0..<min(maxWorkers, segmentURLs.count) {
+                enqueueNext()
+            }
+            while try await group.next() != nil {
+                enqueueNext()
+            }
+        }
+
+        FileManager.default.createFile(atPath: dest.path, contents: nil)
+        let outHandle = try FileHandle(forWritingTo: dest)
+        defer { try? outHandle.close() }
+        for segIdx in 0..<segmentURLs.count {
+            let segFile = tempDir.appendingPathComponent(String(format: "%06d.seg", segIdx))
+            if let segData = try? Data(contentsOf: segFile) {
+                outHandle.write(segData)
+            }
+        }
+
+        let finalSize = (try? FileManager.default.attributesOfItem(atPath: dest.path)[.size] as? Int64) ?? 0
+        await MainActor.run {
+            if let i = self.downloads.firstIndex(where: { $0.id == id }) {
+                self.downloads[i].status = .completed
+                self.downloads[i].fileName = outName
+                self.downloads[i].localPath = dest.path
+                self.downloads[i].totalBytes = finalSize
+                self.downloads[i].downloadedBytes = finalSize
+                self.downloads[i].speedBytesPerSec = 0
+                self.saveMetadata()
+            }
+            self.refreshLocalFiles()
+        }
+    }
+
+    private static func pickBestHLSVariant(from text: String, baseURL: URL) -> URL? {
+        let lines = text.components(separatedBy: .newlines).map { $0.trimmingCharacters(in: .whitespaces) }
+        var bestBandwidth = -1
+        var bestURL: URL?
+        for i in 0..<lines.count {
+            if lines[i].hasPrefix("#EXT-X-STREAM-INF") {
+                var bw = 0
+                if let range = lines[i].range(of: "BANDWIDTH=") {
+                    let sub = lines[i][range.upperBound...]
+                    let numStr = sub.prefix(while: { $0.isNumber })
+                    bw = Int(numStr) ?? 0
+                }
+                if i + 1 < lines.count && !lines[i + 1].isEmpty && !lines[i + 1].hasPrefix("#") {
+                    if bw >= bestBandwidth, let resolved = URL(string: lines[i + 1], relativeTo: baseURL)?.absoluteURL {
+                        bestBandwidth = bw
+                        bestURL = resolved
+                    }
+                }
+            }
+        }
+        return bestURL
+    }
+
+    private static func extractHLSSegments(from text: String, baseURL: URL) -> [URL] {
+        var result: [URL] = []
+        let lines = text.components(separatedBy: .newlines).map { $0.trimmingCharacters(in: .whitespaces) }
+        for line in lines {
+            if line.isEmpty || line.hasPrefix("#") { continue }
+            if let resolved = URL(string: line, relativeTo: baseURL)?.absoluteURL {
+                result.append(resolved)
+            }
+        }
+        return result
     }
 
     private func performMultiConnectionDownload(id: String, url: URL, fileName: String, headers: [String: String]) async throws {
@@ -344,6 +493,7 @@ private final class ProgressTracker: @unchecked Sendable {
     private var bytes: Int64 = 0
     private var lastSampleBytes: Int64 = 0
     private var lastSampleTime = Date()
+    private var smoothedSpeed: Double = 0
     private let total: Int64
 
     init(total: Int64) {
@@ -362,9 +512,10 @@ private final class ProgressTracker: @unchecked Sendable {
         let now = Date()
         let dt = max(0.1, now.timeIntervalSince(lastSampleTime))
         let delta = max(0, bytes - lastSampleBytes)
-        let speed = Double(delta) / dt
+        let instant = Double(delta) / dt
+        smoothedSpeed = smoothedSpeed == 0 ? instant : (smoothedSpeed * 0.65 + instant * 0.35)
         lastSampleBytes = bytes
         lastSampleTime = now
-        return (min(bytes, total), speed)
+        return (min(bytes, total), smoothedSpeed)
     }
 }

@@ -401,7 +401,9 @@ struct TelegramLibraryView: View {
                     }
                     Spacer()
                     if item.isDownloading {
-                        Text(Formatters.speed(tg.fileSpeeds[item.fileId] ?? 0))
+                        let spd = tg.fileSpeeds[item.fileId] ?? 0
+                        let rem = max(0, item.totalBytes - item.downloadedBytes)
+                        Text("\(Formatters.speed(spd)) • ETA \(Formatters.eta(remainingBytes: rem, speedBytesPerSec: spd))")
                             .font(.caption.monospacedDigit().bold())
                             .foregroundColor(VDriveTheme.success)
                     }
@@ -413,32 +415,28 @@ struct TelegramLibraryView: View {
                 }
 
                 HStack(spacing: 10) {
-                    Button {
-                        if item.isCompleted, let path = item.localPath {
+                    if item.isCompleted, let path = item.localPath {
+                        Button {
                             let url = URL(fileURLWithPath: path)
                             onPlay(PlayerLaunchItem(title: item.fileName, url: url, resumeKey: "tg_\(item.fileId)"))
-                        } else {
-                            tg.startFastDownload(item: item)
-                            if let url = LocalStreamServer.shared.streamURL(forTgFileId: item.fileId, fileName: item.fileName) {
-                                onPlay(PlayerLaunchItem(title: item.fileName, url: url, resumeKey: "tg_\(item.fileId)"))
-                            }
+                        } label: {
+                            Label("Play", systemImage: "play.fill")
+                                .font(.caption.bold())
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 6)
+                                .background(Capsule().fill(VDriveTheme.accent))
+                                .foregroundColor(.black)
                         }
-                    } label: {
-                        Label(item.isCompleted ? "Play" : "Stream", systemImage: "play.fill")
+                        Label("Saved", systemImage: "checkmark.circle.fill")
                             .font(.caption.bold())
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 6)
-                            .background(Capsule().fill(VDriveTheme.accent))
-                            .foregroundColor(.black)
-                    }
-
-                    if item.isDownloading {
+                            .foregroundColor(VDriveTheme.success)
+                    } else if item.isDownloading {
                         Button("Cancel") {
                             tg.cancelDownload(fileId: item.fileId)
                         }
                         .font(.caption.bold())
                         .foregroundColor(VDriveTheme.danger)
-                    } else if !item.isCompleted {
+                    } else {
                         Button {
                             tg.startFastDownload(item: item)
                         } label: {
@@ -446,13 +444,9 @@ struct TelegramLibraryView: View {
                                 .font(.caption.bold())
                                 .padding(.horizontal, 12)
                                 .padding(.vertical, 6)
-                                .background(Capsule().fill(Color.white.opacity(0.14)))
-                                .foregroundColor(VDriveTheme.textPrimary)
+                                .background(Capsule().fill(VDriveTheme.accent))
+                                .foregroundColor(.black)
                         }
-                    } else {
-                        Label("Saved", systemImage: "checkmark.circle.fill")
-                            .font(.caption.bold())
-                            .foregroundColor(VDriveTheme.success)
                     }
                 }
             }

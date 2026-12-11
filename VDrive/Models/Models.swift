@@ -3,9 +3,9 @@ import Foundation
 enum AppTab: Int, CaseIterable, Identifiable {
     case live = 0
     case library = 1
-    case files = 2
-    case drive = 3
-    case tools = 4
+    case web = 2
+    case files = 3
+    case drive = 4
 
     var id: Int { rawValue }
 
@@ -13,9 +13,9 @@ enum AppTab: Int, CaseIterable, Identifiable {
         switch self {
         case .live: return "Live"
         case .library: return "Telegram"
+        case .web: return "Web"
         case .files: return "Files"
         case .drive: return "Drive"
-        case .tools: return "Tools"
         }
     }
 
@@ -23,9 +23,9 @@ enum AppTab: Int, CaseIterable, Identifiable {
         switch self {
         case .live: return "bolt.fill"
         case .library: return "paperplane.fill"
+        case .web: return "safari.fill"
         case .files: return "folder.fill"
         case .drive: return "externaldrive.fill"
-        case .tools: return "wand.and.stars"
         }
     }
 }
@@ -49,6 +49,7 @@ struct DownloadItem: Identifiable, Codable, Equatable {
     var fileName: String
     var source: DownloadSource
     var remoteURL: String?
+    var headers: [String: String]?
     var tgFileId: Int?
     var totalBytes: Int64
     var downloadedBytes: Int64
@@ -66,6 +67,28 @@ struct DownloadItem: Identifiable, Codable, Equatable {
     var isVideo: Bool {
         let ext = (fileName as NSString).pathExtension.lowercased()
         return ["mp4", "mkv", "avi", "mov", "webm", "m4v", "ts", "flv", "3gp"].contains(ext)
+    }
+}
+
+struct DetectedWebVideo: Identifiable, Equatable {
+    let id: String
+    let url: String
+    let title: String
+    let width: Int
+    let height: Int
+    let duration: Double
+    let isHLS: Bool
+
+    var score: Int {
+        let area = width * height
+        let durBonus = Int(min(duration, 7200)) * 50
+        let hlsBonus = isHLS ? 5000 : 0
+        return area + durBonus + hlsBonus
+    }
+
+    var resolutionLabel: String {
+        if width > 0 && height > 0 { return "\(width)x\(height)" }
+        return isHLS ? "HLS Stream" : "Video"
     }
 }
 

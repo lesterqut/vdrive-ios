@@ -89,4 +89,16 @@ enum Formatters {
         }
         return String(format: "%02d:%02d", m, sec)
     }
+
+    static func eta(remainingBytes: Int64, speedBytesPerSec: Double) -> String {
+        guard remainingBytes > 0, speedBytesPerSec > 1024 else { return "--" }
+        let sec = Int(Double(remainingBytes) / speedBytesPerSec)
+        if sec < 60 { return "\(max(1, sec))s" }
+        let m = sec / 60
+        let s = sec % 60
+        if m < 60 { return "\(m)m \(s)s" }
+        let h = m / 60
+        let remM = m % 60
+        return "\(h)h \(remM)m"
+    }
 }

@@ -92,23 +92,12 @@ struct LiveView: View {
                                 .tint(VDriveTheme.accent)
 
                             HStack {
-                                Text("\(Formatters.bytes(item.downloadedBytes)) / \(Formatters.bytes(item.totalBytes))")
+                                let spd = tg.fileSpeeds[item.fileId] ?? 0
+                                let rem = max(0, item.totalBytes - item.downloadedBytes)
+                                Text("\(Formatters.bytes(item.downloadedBytes)) / \(Formatters.bytes(item.totalBytes)) • ETA \(Formatters.eta(remainingBytes: rem, speedBytesPerSec: spd))")
                                     .font(.caption.monospacedDigit())
                                     .foregroundColor(VDriveTheme.textDim)
                                 Spacer()
-                                Button {
-                                    if let url = LocalStreamServer.shared.streamURL(forTgFileId: item.fileId, fileName: item.fileName) {
-                                        onPlay(PlayerLaunchItem(title: item.fileName, url: url, resumeKey: "tg_\(item.fileId)"))
-                                    }
-                                } label: {
-                                    Label("Watch Live", systemImage: "play.fill")
-                                        .font(.caption.bold())
-                                        .padding(.horizontal, 10)
-                                        .padding(.vertical, 5)
-                                        .background(Capsule().fill(VDriveTheme.accent))
-                                        .foregroundColor(.black)
-                                }
-
                                 Button {
                                     tg.cancelDownload(fileId: item.fileId)
                                 } label: {
@@ -145,7 +134,8 @@ struct LiveView: View {
                                     .font(.caption.monospacedDigit())
                                     .foregroundColor(VDriveTheme.textDim)
                                 if item.status == .downloading {
-                                    Text("• \(Formatters.speed(item.speedBytesPerSec))")
+                                    let rem = max(0, item.totalBytes - item.downloadedBytes)
+                                    Text("• \(Formatters.speed(item.speedBytesPerSec)) • ETA \(Formatters.eta(remainingBytes: rem, speedBytesPerSec: item.speedBytesPerSec))")
                                         .font(.caption.monospacedDigit().bold())
                                         .foregroundColor(VDriveTheme.success)
                                 }
