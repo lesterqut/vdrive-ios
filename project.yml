@@ -3,12 +3,14 @@ options:
   bundleIdPrefix: co.adopix
   deploymentTarget:
     iOS: "15.0"
-  xcodeVersion: "15.4"
   createIntermediateGroups: true
 
 packages:
   TDLibKit:
     url: https://github.com/Swiftgram/TDLibKit
+    branch: main
+  KSPlayer:
+    url: https://github.com/kingslay/KSPlayer
     branch: main
 
 targets:
@@ -32,6 +34,10 @@ targets:
         ENABLE_BITCODE: NO
         CODE_SIGNING_ALLOWED: NO
         CODE_SIGNING_REQUIRED: NO
-        CODE_SIGN_IDENTITY: ""
+        CODE_SIGNING_IDENTITY: ""
     dependencies:
       - package: TDLibKit
+      - package: KSPlayer
+        product: KSPlayer
+      - package: KSPlayer
+        product: KSPlayerUI

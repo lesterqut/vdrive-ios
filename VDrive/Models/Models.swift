@@ -3,9 +3,8 @@ import Foundation
 enum AppTab: Int, CaseIterable, Identifiable {
     case live = 0
     case library = 1
-    case web = 2
-    case files = 3
-    case drive = 4
+    case files = 2
+    case drive = 3
 
     var id: Int { rawValue }
 
@@ -13,7 +12,6 @@ enum AppTab: Int, CaseIterable, Identifiable {
         switch self {
         case .live: return "Live"
         case .library: return "Telegram"
-        case .web: return "Web"
         case .files: return "Files"
         case .drive: return "Drive"
         }
@@ -23,7 +21,6 @@ enum AppTab: Int, CaseIterable, Identifiable {
         switch self {
         case .live: return "bolt.fill"
         case .library: return "paperplane.fill"
-        case .web: return "safari.fill"
         case .files: return "folder.fill"
         case .drive: return "externaldrive.fill"
         }
@@ -70,25 +67,17 @@ struct DownloadItem: Identifiable, Codable, Equatable {
     }
 }
 
-struct DetectedWebVideo: Identifiable, Equatable {
+struct LocalMediaFile: Identifiable, Hashable {
     let id: String
-    let url: String
-    let title: String
-    let width: Int
-    let height: Int
-    let duration: Double
-    let isHLS: Bool
+    let url: URL
+    let name: String
+    let sizeBytes: Int64
+    let modifiedAt: Date
+    let isPartial: Bool
 
-    var score: Int {
-        let area = width * height
-        let durBonus = Int(min(duration, 7200)) * 50
-        let hlsBonus = isHLS ? 5000 : 0
-        return area + durBonus + hlsBonus
-    }
-
-    var resolutionLabel: String {
-        if width > 0 && height > 0 { return "\(width)x\(height)" }
-        return isHLS ? "HLS Stream" : "Video"
+    var isVideo: Bool {
+        let ext = url.pathExtension.lowercased()
+        return ["mp4", "mkv", "avi", "mov", "webm", "m4v", "ts", "flv", "3gp"].contains(ext)
     }
 }
 
@@ -119,19 +108,6 @@ struct TgFileItem: Identifiable, Hashable {
     var progress: Double {
         guard totalBytes > 0 else { return 0 }
         return min(1.0, max(0.0, Double(downloadedBytes) / Double(totalBytes)))
-    }
-}
-
-struct LocalMediaFile: Identifiable, Hashable {
-    let id: String
-    let url: URL
-    let name: String
-    let sizeBytes: Int64
-    let modifiedAt: Date
-
-    var isVideo: Bool {
-        let ext = url.pathExtension.lowercased()
-        return ["mp4", "mkv", "avi", "mov", "webm", "m4v", "ts", "flv", "3gp"].contains(ext)
     }
 }
 

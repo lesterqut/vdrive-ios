@@ -38,7 +38,7 @@ struct LiveView: View {
                             .autocorrectionDisabled()
                             .darkInput()
 
-                        HStack(spacing: 8) {
+                        HStack(spacing: 10) {
                             TextField("File name (optional)", text: $directName)
                                 .darkInput()
                             Button("Download") {
@@ -51,6 +51,7 @@ struct LiveView: View {
                             }
                             .buttonStyle(.borderedProminent)
                             .tint(VDriveTheme.accent)
+                            .fixedSize()
                         }
                     }
                 }

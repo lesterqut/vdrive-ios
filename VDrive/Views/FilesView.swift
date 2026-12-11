@@ -54,14 +54,24 @@ struct FilesView: View {
                             Image(systemName: file.isVideo ? "film.fill" : "doc.fill")
                                 .font(.title2)
                                 .foregroundColor(VDriveTheme.accent)
-                            VStack(alignment: .leading, spacing: 3) {
+                            VStack(alignment: .leading, spacing: 4) {
                                 Text(file.name)
                                     .font(.headline)
                                     .foregroundColor(VDriveTheme.textPrimary)
                                     .lineLimit(1)
-                                Text(Formatters.bytes(file.sizeBytes))
-                                    .font(.caption.monospacedDigit())
-                                    .foregroundColor(VDriveTheme.textDim)
+                                HStack(spacing: 6) {
+                                    Text(Formatters.bytes(file.sizeBytes))
+                                        .font(.caption.monospacedDigit())
+                                        .foregroundColor(VDriveTheme.textDim)
+                                    if file.isPartial {
+                                        Text("Partial")
+                                            .font(.caption2.bold())
+                                            .padding(.horizontal, 6)
+                                            .padding(.vertical, 2)
+                                            .background(Capsule().fill(VDriveTheme.accentWarm.opacity(0.22)))
+                                            .foregroundColor(VDriveTheme.accentWarm)
+                                    }
+                                }
                             }
                             Spacer()
 
@@ -74,6 +84,15 @@ struct FilesView: View {
                                         .foregroundColor(VDriveTheme.accent)
                                 }
                             }
+
+                            Button {
+                                dl.deleteLocalFile(file)
+                            } label: {
+                                Image(systemName: "trash")
+                                    .font(.body)
+                                    .foregroundColor(VDriveTheme.danger)
+                            }
+                            .padding(.horizontal, 4)
 
                             Menu {
                                 Button("Share / Export") {

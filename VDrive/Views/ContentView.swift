@@ -17,8 +17,6 @@ struct ContentView: View {
                     LiveView(tg: tg, dl: dl) { playerItem = $0 }
                 case .library:
                     TelegramLibraryView(tg: tg) { playerItem = $0 }
-                case .web:
-                    WebDownloaderView(dl: dl)
                 case .files:
                     FilesView(dl: dl) { playerItem = $0 }
                 case .drive:
@@ -48,23 +46,22 @@ struct ContentView: View {
                     Button {
                         selectedTab = tab
                     } label: {
-                        VStack(spacing: 3) {
+                        VStack(spacing: 4) {
                             Image(systemName: tab.icon)
-                                .font(.system(size: 16, weight: active ? .semibold : .regular))
+                                .font(.system(size: 17, weight: active ? .semibold : .regular))
                             Text(tab.title)
-                                .font(.system(size: 10, weight: active ? .semibold : .regular))
+                                .font(.system(size: 11, weight: active ? .semibold : .regular))
                                 .lineLimit(1)
-                                .minimumScaleFactor(0.8)
                         }
                         .foregroundColor(active ? VDriveTheme.accent : VDriveTheme.textDim)
                         .frame(maxWidth: .infinity)
-                        .padding(.vertical, 8)
+                        .padding(.vertical, 9)
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                 }
             }
-            .padding(.horizontal, 4)
+            .padding(.horizontal, 8)
             .background(VDriveTheme.surface)
         }
     }

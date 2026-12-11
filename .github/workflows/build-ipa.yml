@@ -22,16 +22,13 @@ jobs:
       - name: Generate Xcode project
         run: xcodegen generate
 
-      - name: Install CocoaPods dependencies (MobileVLCKit)
-        run: pod install --repo-update
-
-      - name: Resolve Swift Package dependencies (TDLibKit)
-        run: xcodebuild -resolvePackageDependencies -workspace VDrive.xcworkspace -scheme VDrive
+      - name: Resolve Swift Package dependencies
+        run: xcodebuild -resolvePackageDependencies -project VDrive.xcodeproj -scheme VDrive
 
       - name: Build Release arm64 app (unsigned)
         run: |
           xcodebuild \
-            -workspace VDrive.xcworkspace \
+            -project VDrive.xcodeproj \
             -scheme VDrive \
             -configuration Release \
             -sdk iphoneos \

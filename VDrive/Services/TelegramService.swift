@@ -329,8 +329,25 @@ final class TelegramService: ObservableObject {
 
     func cancelDownload(fileId: Int) {
         guard let client else { return }
+        let activeName = activeDownloads[fileId]?.fileName
+            ?? currentFiles.first(where: { $0.fileId == fileId })?.fileName
+            ?? "video_\(fileId).mp4"
+        let destDir = FastDownloadManager.filesDirectory
+
         Task {
+            let fileInfo = try? await client.getFile(fileId: fileId)
             _ = try? await client.cancelDownloadFile(fileId: fileId, onlyIfPending: false)
+
+            if let info = fileInfo, info.local.downloadedSize > 0, !info.local.path.isEmpty {
+                let src = URL(fileURLWithPath: info.local.path)
+                let partialName = activeName.hasPrefix("partial_") ? activeName : "partial_\(activeName)"
+                let dest = destDir.appendingPathComponent(partialName)
+                try? FileManager.default.removeItem(at: dest)
+                try? FileManager.default.copyItem(at: src, to: dest)
+                _ = try? await client.deleteFile(fileId: fileId)
+                NotificationCenter.default.post(name: .vdriveFilesDidChange, object: nil)
+            }
+
             activeDownloads.removeValue(forKey: fileId)
             fileSpeeds.removeValue(forKey: fileId)
         }
