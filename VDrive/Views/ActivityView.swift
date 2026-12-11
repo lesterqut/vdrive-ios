@@ -22,10 +22,10 @@ struct ActivityView: View {
                         TextField("Direct file / stream URL (https://...)", text: $directURL)
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
-                            .textFieldStyle(.roundedBorder)
+                            .darkInput()
                         HStack {
                             TextField("File name (optional, e.g. movie.mp4)", text: $directName)
-                                .textFieldStyle(.roundedBorder)
+                                .darkInput()
                             Button("Download") {
                                 guard let u = URL(string: directURL.trimmingCharacters(in: .whitespacesAndNewlines)) else { return }
                                 let name = directName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? u.lastPathComponent : directName

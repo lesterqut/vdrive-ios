@@ -30,7 +30,7 @@ struct GlassCard<Content: View>: View {
                 RoundedRectangle(cornerRadius: 18, style: .continuous)
                     .fill(
                         LinearGradient(
-                            colors: [Color.white.opacity(0.09), Color.white.opacity(0.03)],
+                            colors: [Color.white.opacity(0.08), Color.white.opacity(0.03)],
                             startPoint: .topLeading,
                             endPoint: .bottomTrailing
                         )
@@ -40,13 +40,36 @@ struct GlassCard<Content: View>: View {
                 RoundedRectangle(cornerRadius: 18, style: .continuous)
                     .stroke(
                         LinearGradient(
-                            colors: [Color.white.opacity(0.28), Color.white.opacity(0.06)],
+                            colors: [Color.white.opacity(0.22), Color.white.opacity(0.05)],
                             startPoint: .topLeading,
                             endPoint: .bottomTrailing
                         ),
-                        lineWidth: 0.9
+                        lineWidth: 0.8
                     )
             )
+    }
+}
+
+struct DarkInputModifier: ViewModifier {
+    func body(content: Content) -> some View {
+        content
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
+            .foregroundColor(VDriveTheme.textPrimary)
+            .background(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .fill(Color.white.opacity(0.07))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .stroke(Color.white.opacity(0.14), lineWidth: 0.8)
+            )
+    }
+}
+
+extension View {
+    func darkInput() -> some View {
+        modifier(DarkInputModifier())
     }
 }
 

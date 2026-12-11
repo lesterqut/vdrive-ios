@@ -70,7 +70,7 @@ struct TelegramLibraryView: View {
                                 TextField("123456789:ABCdef...", text: $botTokenInput)
                                     .textInputAutocapitalization(.never)
                                     .autocorrectionDisabled()
-                                    .textFieldStyle(.roundedBorder)
+                                    .darkInput()
                                 Button("Connect Bot") {
                                     Task {
                                         do {
@@ -86,7 +86,7 @@ struct TelegramLibraryView: View {
                             } else {
                                 TextField("+1 555 123 4567", text: $phoneInput)
                                     .keyboardType(.phonePad)
-                                    .textFieldStyle(.roundedBorder)
+                                    .darkInput()
                                 Button("Send Code") {
                                     Task {
                                         do {
@@ -104,7 +104,7 @@ struct TelegramLibraryView: View {
                         case .waitCode:
                             TextField("5-digit code", text: $codeInput)
                                 .keyboardType(.numberPad)
-                                .textFieldStyle(.roundedBorder)
+                                .darkInput()
                             HStack {
                                 Button("Verify") {
                                     Task {
@@ -132,7 +132,7 @@ struct TelegramLibraryView: View {
                                     .foregroundColor(VDriveTheme.textDim)
                             }
                             SecureField("2FA Password", text: $passwordInput)
-                                .textFieldStyle(.roundedBorder)
+                                .darkInput()
                             Button("Unlock") {
                                 Task {
                                     do {
@@ -208,6 +208,36 @@ struct TelegramLibraryView: View {
                         fileRowCard(item)
                     }
                 } else {
+                    // Saved Messages Auto-Download (No Bot Needed)
+                    GlassCard(padding: 12) {
+                        VStack(alignment: .leading, spacing: 8) {
+                            HStack {
+                                Label("Saved Messages Auto-Download", systemImage: "bookmark.fill")
+                                    .font(.subheadline.bold())
+                                    .foregroundColor(VDriveTheme.accent)
+                                Spacer()
+                                Toggle("", isOn: $tg.autoDownloadSavedMessages)
+                                    .labelsHidden()
+                                    .tint(VDriveTheme.accent)
+                            }
+                            Text("Forward or send any file/movie to Saved Messages in Telegram—VDrive downloads it superfast automatically (no bot needed).")
+                                .font(.caption2)
+                                .foregroundColor(VDriveTheme.textDim)
+                            Button {
+                                Task {
+                                    if let chat = await tg.openSavedMessages() {
+                                        selectedChat = chat
+                                        await tg.loadMediaMessages(chatId: chat.id)
+                                    }
+                                }
+                            } label: {
+                                Label("Open Saved Messages", systemImage: "arrow.right.circle.fill")
+                                    .font(.caption.bold())
+                                    .foregroundColor(VDriveTheme.accent)
+                            }
+                        }
+                    }
+
                     // Connect Bot & Auto-Download
                 GlassCard(padding: 12) {
                     VStack(alignment: .leading, spacing: 8) {

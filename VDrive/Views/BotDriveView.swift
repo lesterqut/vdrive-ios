@@ -26,13 +26,13 @@ struct BotDriveView: View {
                         TextField("Server URL", text: $api.serverURL)
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
-                            .textFieldStyle(.roundedBorder)
+                            .darkInput()
 
                         if !api.isConnected {
                             HStack {
                                 TextField("Pairing code", text: $pairCode)
                                     .textInputAutocapitalization(.never)
-                                    .textFieldStyle(.roundedBorder)
+                                    .darkInput()
                                 Button("Pair") {
                                     Task { await api.pair(withCode: pairCode) }
                                 }

@@ -28,7 +28,11 @@ final class TelegramService: ObservableObject {
     @Published var isLoadingChats = false
     @Published var isLoadingFiles = false
     @Published var meUsername: String = ""
+    @Published var myUserId: Int64 = 0
     @Published var isBotSession = false
+    @Published var autoDownloadSavedMessages: Bool = UserDefaults.standard.object(forKey: "vdrive_auto_dl_saved") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(autoDownloadSavedMessages, forKey: "vdrive_auto_dl_saved") }
+    }
     @Published var connectedBotUsername: String = UserDefaults.standard.string(forKey: "vdrive_connected_bot") ?? "" {
         didSet { UserDefaults.standard.set(connectedBotUsername, forKey: "vdrive_connected_bot") }
     }
@@ -180,6 +184,7 @@ final class TelegramService: ObservableObject {
     private func fetchMe() async {
         guard let client else { return }
         if let me = try? await client.getMe() {
+            myUserId = me.id
             if case .userTypeBot = me.type {
                 isBotSession = true
             } else {
@@ -194,9 +199,17 @@ final class TelegramService: ObservableObject {
         }
     }
 
+    func openSavedMessages() async -> TgChatItem? {
+        guard let client, myUserId != 0 else { return nil }
+        guard let chat = try? await client.createPrivateChat(force: false, userId: myUserId) else { return nil }
+        return TgChatItem(id: chat.id, title: "Saved Messages", isBot: false, isChannel: false, unreadCount: 0, lastMessagePreview: "Forwarded files & movies")
+    }
+
     private func handleNewMessage(_ msg: Message) {
         guard let fileItem = extractFileItem(from: msg) else { return }
-        let shouldAutoDownload = isBotSession || (autoDownloadFromBot && connectedBotChatId != 0 && msg.chatId == connectedBotChatId)
+        let isSaved = (myUserId != 0 && msg.chatId == myUserId && autoDownloadSavedMessages)
+        let isWatchedBot = (autoDownloadFromBot && connectedBotChatId != 0 && msg.chatId == connectedBotChatId)
+        let shouldAutoDownload = isBotSession || isSaved || isWatchedBot
 
         if selectedChatId == msg.chatId || isBotSession {
             if !currentFiles.contains(where: { $0.id == fileItem.id }) {
