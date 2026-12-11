@@ -16,7 +16,7 @@ struct ActivityView: View {
 
                 GlassCard {
                     VStack(alignment: .leading, spacing: 8) {
-                        Text("8-Connection Fast HTTP Downloader")
+                        Text("25-Connection Fast HTTP Downloader")
                             .font(.headline)
                             .foregroundColor(VDriveTheme.textPrimary)
                         TextField("Direct file / stream URL (https://...)", text: $directURL)

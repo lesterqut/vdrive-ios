@@ -39,8 +39,9 @@ final class VLCPlayerController: NSObject, ObservableObject, VLCMediaPlayerDeleg
         self.resumeKey = resumeKey
         self.didRestorePosition = false
         let media = VLCMedia(url: url)
-        media.addOption(":network-caching=1500")
-        media.addOption(":file-caching=1000")
+        media.addOption(":network-caching=800")
+        media.addOption(":file-caching=500")
+        media.addOption(":avcodec-hw=any")
         mediaPlayer.media = media
         mediaPlayer.play()
     }

@@ -186,16 +186,11 @@ final class FastDownloadManager: ObservableObject {
             }
         }
 
-        let connections = totalBytes > 16 * 1024 * 1024 ? 12 : 8
+        let connections = totalBytes > 25 * 1024 * 1024 ? 25 : (totalBytes > 4 * 1024 * 1024 ? 12 : 4)
         let partSize = totalBytes / Int64(connections)
         let tracker = ProgressTracker(total: totalBytes)
 
-        let config = URLSessionConfiguration.default
-        config.httpMaximumConnectionsPerHost = 16
-        config.timeoutIntervalForRequest = 30
-        config.networkServiceType = .responsiveData
-        let session = URLSession(configuration: config)
-        defer { session.finishTasksAndInvalidate() }
+        let downloader = MultiRangeDownloader(tracker: tracker)
 
         let ticker = Task {
             while !Task.isCancelled {
@@ -209,27 +204,21 @@ final class FastDownloadManager: ObservableObject {
                 }
             }
         }
-        defer { ticker.cancel() }
+        defer {
+            ticker.cancel()
+            downloader.finish()
+        }
 
         try await withThrowingTaskGroup(of: Void.self) { group in
             for part in 0..<connections {
                 let start = Int64(part) * partSize
                 let end = (part == connections - 1) ? (totalBytes - 1) : (start + partSize - 1)
                 group.addTask {
-                    try await self.downloadRangeChunk(session: session, url: url, dest: dest, start: start, end: end, headers: headers, tracker: tracker)
+                    try await downloader.downloadRange(url: url, dest: dest, start: start, end: end, headers: headers)
                 }
             }
             try await group.waitForAll()
         }
-    }
-
-    private func downloadRangeChunk(session: URLSession, url: URL, dest: URL, start: Int64, end: Int64, headers: [String: String], tracker: ProgressTracker) async throws {
-        var req = URLRequest(url: url)
-        req.setValue("bytes=\(start)-\(end)", forHTTPHeaderField: "Range")
-        headers.forEach { req.setValue($1, forHTTPHeaderField: $0) }
-
-        let writer = try RangeChunkWriter(dest: dest, startOffset: start, tracker: tracker)
-        try await writer.run(session: session, request: req)
     }
 
     private func singleStreamDownload(id: String, url: URL, dest: URL, totalBytes: Int64, headers: [String: String]) async throws {
@@ -279,50 +268,75 @@ final class FastDownloadManager: ObservableObject {
     }
 }
 
-private final class RangeChunkWriter: NSObject, URLSessionDataDelegate {
-    private let fileHandle: FileHandle
-    private let tracker: ProgressTracker
-    private var continuation: CheckedContinuation<Void, Error>?
-    private var task: URLSessionDataTask?
-
-    init(dest: URL, startOffset: Int64, tracker: ProgressTracker) throws {
-        self.fileHandle = try FileHandle(forWritingTo: dest)
-        try self.fileHandle.seek(toOffset: UInt64(startOffset))
-        self.tracker = tracker
-        super.init()
+private final class MultiRangeDownloader: NSObject, URLSessionDataDelegate {
+    private struct ChunkState {
+        let fileHandle: FileHandle
+        var continuation: CheckedContinuation<Void, Error>?
     }
 
-    func run(session: URLSession, request: URLRequest) async throws {
-        let localConfig = session.configuration
-        let delegateSession = URLSession(configuration: localConfig, delegate: self, delegateQueue: nil)
-        defer { delegateSession.finishTasksAndInvalidate() }
+    private let tracker: ProgressTracker
+    private let lock = NSLock()
+    private var states: [Int: ChunkState] = [:]
+    private var session: URLSession!
 
+    init(tracker: ProgressTracker) {
+        self.tracker = tracker
+        super.init()
+        let config = URLSessionConfiguration.ephemeral
+        config.httpMaximumConnectionsPerHost = 32
+        config.timeoutIntervalForRequest = 30
+        config.networkServiceType = .responsiveData
+        config.urlCache = nil
+        config.requestCachePolicy = .reloadIgnoringLocalCacheData
+        let queue = OperationQueue()
+        queue.maxConcurrentOperationCount = 32
+        self.session = URLSession(configuration: config, delegate: self, delegateQueue: queue)
+    }
+
+    func downloadRange(url: URL, dest: URL, start: Int64, end: Int64, headers: [String: String]) async throws {
+        var req = URLRequest(url: url)
+        req.setValue("bytes=\(start)-\(end)", forHTTPHeaderField: "Range")
+        headers.forEach { req.setValue($1, forHTTPHeaderField: $0) }
+
+        let fh = try FileHandle(forWritingTo: dest)
+        try fh.seek(toOffset: UInt64(start))
+
+        let task = session.dataTask(with: req)
         try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { (cont: CheckedContinuation<Void, Error>) in
-                self.continuation = cont
-                let t = delegateSession.dataTask(with: request)
-                self.task = t
-                t.resume()
+                lock.lock()
+                states[task.taskIdentifier] = ChunkState(fileHandle: fh, continuation: cont)
+                lock.unlock()
+                task.resume()
             }
         } onCancel: {
-            self.task?.cancel()
+            task.cancel()
         }
     }
 
+    func finish() {
+        session.finishTasksAndInvalidate()
+    }
+
     func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
-        fileHandle.write(data)
+        lock.lock()
+        let fh = states[dataTask.taskIdentifier]?.fileHandle
+        lock.unlock()
+        fh?.write(data)
         let count = Int64(data.count)
         Task { await tracker.add(count) }
     }
 
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
-        try? fileHandle.close()
+        lock.lock()
+        let state = states.removeValue(forKey: task.taskIdentifier)
+        lock.unlock()
+        try? state?.fileHandle.close()
         if let error {
-            continuation?.resume(throwing: error)
+            state?.continuation?.resume(throwing: error)
         } else {
-            continuation?.resume()
+            state?.continuation?.resume()
         }
-        continuation = nil
     }
 }
 
