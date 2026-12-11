@@ -31,7 +31,7 @@ final class TelegramService: ObservableObject {
 
     private var manager: TDLibClientManager?
     private var client: TDLibClient?
-    private var lastBytesSample: [Int: (bytes: Int64, time: Date)] = [:]
+    private var lastBytesSample: [Int: (bytes: Int64, time: Foundation.Date)] = [:]
     private var selectedChatId: Int64?
 
     private init() {}
@@ -47,7 +47,7 @@ final class TelegramService: ObservableObject {
             }
         }
         Task {
-            try? await client?.setLogVerbosityLevel(newVerbosityLevel: 1)
+            _ = try? await client?.setLogVerbosityLevel(newVerbosityLevel: 1)
             _ = try? await client?.getAuthorizationState()
         }
     }
@@ -147,7 +147,7 @@ final class TelegramService: ObservableObject {
 
     func resendCode() async throws {
         guard let client else { return }
-        try await client.resendAuthenticationCode()
+        _ = try await client.resendAuthenticationCode(reason: nil)
     }
 
     func logOut() async {
@@ -238,8 +238,8 @@ final class TelegramService: ObservableObject {
                     limit: limit,
                     offset: 0,
                     query: query,
-                    savedMessagesTopicId: 0,
-                    senderId: nil
+                    senderId: nil,
+                    topicId: nil
                 )
                 messages = found.messages
             }
@@ -277,7 +277,7 @@ final class TelegramService: ObservableObject {
     func cancelDownload(fileId: Int) {
         guard let client else { return }
         Task {
-            try? await client.cancelDownloadFile(fileId: fileId, onlyIfPending: false)
+            _ = try? await client.cancelDownloadFile(fileId: fileId, onlyIfPending: false)
             activeDownloads.removeValue(forKey: fileId)
             fileSpeeds.removeValue(forKey: fileId)
         }
@@ -301,12 +301,12 @@ final class TelegramService: ObservableObject {
 
     func downloadedPrefixSize(fileId: Int, offset: Int64) async -> Int64 {
         guard let client else { return 0 }
-        let count = try? await client.getFileDownloadedPrefixSize(fileId: fileId, offset: offset)
-        return count?.count ?? 0
+        let res = try? await client.getFileDownloadedPrefixSize(fileId: fileId, offset: offset)
+        return res?.size ?? 0
     }
 
     private func handleFileUpdate(_ file: File) {
-        let now = Date()
+        let now = Foundation.Date()
         let downloaded = file.local.downloadedSize
         if let prev = lastBytesSample[file.id] {
             let dt = now.timeIntervalSince(prev.time)

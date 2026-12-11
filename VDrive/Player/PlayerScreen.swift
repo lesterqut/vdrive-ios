@@ -28,26 +28,49 @@ struct PlayerScreen: View {
 
             // Gesture overlay (MX Player style: left brightness, right volume, horizontal seek, double tap +-10s)
             GeometryReader { geo in
-                Color.clear
-                    .contentShape(Rectangle())
-                    .onTapGesture(count: 2) { loc in
-                        guard !isLocked else { return }
-                        if loc.x < geo.size.width * 0.35 {
+                HStack(spacing: 0) {
+                    Color.clear
+                        .contentShape(Rectangle())
+                        .frame(width: geo.size.width * 0.35)
+                        .onTapGesture(count: 2) {
+                            guard !isLocked else { return }
                             player.seek(bySeconds: -10)
                             flashHUD("-10s")
-                        } else if loc.x > geo.size.width * 0.65 {
-                            player.seek(bySeconds: 10)
-                            flashHUD("+10s")
-                        } else {
+                        }
+                        .onTapGesture {
+                            withAnimation(.easeInOut(duration: 0.2)) {
+                                showControls.toggle()
+                            }
+                        }
+
+                    Color.clear
+                        .contentShape(Rectangle())
+                        .frame(width: geo.size.width * 0.30)
+                        .onTapGesture(count: 2) {
+                            guard !isLocked else { return }
                             player.togglePlayPause()
                         }
-                    }
-                    .onTapGesture {
-                        withAnimation(.easeInOut(duration: 0.2)) {
-                            showControls.toggle()
+                        .onTapGesture {
+                            withAnimation(.easeInOut(duration: 0.2)) {
+                                showControls.toggle()
+                            }
                         }
-                    }
-                    .gesture(
+
+                    Color.clear
+                        .contentShape(Rectangle())
+                        .frame(width: geo.size.width * 0.35)
+                        .onTapGesture(count: 2) {
+                            guard !isLocked else { return }
+                            player.seek(bySeconds: 10)
+                            flashHUD("+10s")
+                        }
+                        .onTapGesture {
+                            withAnimation(.easeInOut(duration: 0.2)) {
+                                showControls.toggle()
+                            }
+                        }
+                }
+                .gesture(
                         DragGesture(minimumDistance: 14)
                             .onChanged { value in
                                 guard !isLocked else { return }
