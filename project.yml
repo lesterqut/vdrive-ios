@@ -9,7 +9,7 @@ options:
 packages:
   TDLibKit:
     url: https://github.com/Swiftgram/TDLibKit
-    from: 1.5.0
+    branch: main
 
 targets:
   VDrive:
